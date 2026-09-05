@@ -1,0 +1,268 @@
+"""SQLite persistence layer for jobs and parsed polynomial results.
+
+This module is the only place that touches the database. It maps the pydantic
+models (:mod:`rsa42.models`) to and from a small relational schema and keeps all
+SQL localized so the rest of the harness stays storage-agnostic. It uses the
+stdlib :mod:`sqlite3` driver (no third-party dependency, per PLAN.md).
+
+Design notes:
+    * Connections are short-lived and created per public call; SQLite handles
+      concurrent readers well and the harness writes are low-frequency, so a
+      connection pool would be premature. ``check_same_thread=False`` is *not*
+      used — callers on other threads open their own :class:`Storage`.
+    * The schema is created idempotently via ``CREATE TABLE IF NOT EXISTS`` so
+      the first run bootstraps the database with no separate migration step.
+    * Coefficient lists and the free-form ``extra_args`` map are stored as JSON
+      text columns; RSA-sized ``N`` and the big-integer ``Y0``/``Y1`` are stored
+      as TEXT to avoid SQLite's 64-bit integer ceiling.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Optional
+
+from .config import Settings, get_settings
+from .models import JobStatus, PolyResult, PolySelectJob, RunOutcome
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    job_id        TEXT PRIMARY KEY,
+    n             TEXT NOT NULL,
+    degree        INTEGER NOT NULL,
+    p             INTEGER NOT NULL,
+    admin         INTEGER NOT NULL,
+    admax         INTEGER NOT NULL,
+    incr          INTEGER,
+    nq            INTEGER,
+    ropteffort    INTEGER,
+    threads       INTEGER,
+    timeout_s     REAL,
+    strategy      TEXT,
+    extra_args    TEXT NOT NULL DEFAULT '{}',
+    status        TEXT NOT NULL DEFAULT 'pending',
+    returncode    INTEGER,
+    duration_s    REAL,
+    error         TEXT,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS results (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id        TEXT NOT NULL REFERENCES jobs(job_id) ON DELETE CASCADE,
+    n             TEXT NOT NULL,
+    coeffs        TEXT NOT NULL DEFAULT '[]',
+    y0            TEXT,
+    y1            TEXT,
+    skew          REAL,
+    lognorm       REAL,
+    alpha         REAL,
+    exp_e         REAL,
+    e             REAL,
+    murphy_e      REAL,
+    stage         TEXT,
+    raw           TEXT,
+    created_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_results_job ON results(job_id);
+CREATE INDEX IF NOT EXISTS idx_results_murphy ON results(murphy_e);
+"""
+
+
+class Storage:
+    """Thin SQLite-backed persistence for jobs and results.
+
+    Args:
+        settings: Resolved :class:`~rsa42.config.Settings`. When omitted, a fresh
+            instance is loaded from the environment. Only ``db_path`` is used.
+    """
+
+    def __init__(self, settings: Optional[Settings] = None) -> None:
+        self.settings = settings or get_settings()
+        self.db_path: Path = self.settings.db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.init_db()
+
+    # --- connection helpers -------------------------------------------------
+
+    def _connect(self) -> sqlite3.Connection:
+        """Open a configured connection with foreign keys and row access by name."""
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+
+    def init_db(self) -> None:
+        """Create the schema if it does not yet exist (idempotent)."""
+        with self._connect() as conn:
+            conn.executescript(_SCHEMA)
+
+    # --- writes -------------------------------------------------------------
+
+    def save_job(self, job: PolySelectJob, status: JobStatus = JobStatus.PENDING) -> None:
+        """Insert or replace a job row.
+
+        Args:
+            job: The job to persist.
+            status: Initial lifecycle status to record.
+        """
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO jobs (
+                    job_id, n, degree, p, admin, admax, incr, nq, ropteffort,
+                    threads, timeout_s, strategy, extra_args, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(job_id) DO UPDATE SET
+                    n=excluded.n, degree=excluded.degree, p=excluded.p,
+                    admin=excluded.admin, admax=excluded.admax,
+                    incr=excluded.incr, nq=excluded.nq,
+                    ropteffort=excluded.ropteffort, threads=excluded.threads,
+                    timeout_s=excluded.timeout_s, strategy=excluded.strategy,
+                    extra_args=excluded.extra_args, status=excluded.status
+                """,
+                (
+                    job.job_id,
+                    job.n,
+                    job.degree,
+                    job.p,
+                    job.admin,
+                    job.admax,
+                    job.incr,
+                    job.nq,
+                    job.ropteffort,
+                    job.threads,
+                    job.timeout_s,
+                    job.strategy,
+                    json.dumps(job.extra_args),
+                    status.value,
+                ),
+            )
+
+    def save_outcome(self, outcome: RunOutcome) -> None:
+        """Persist a run outcome: update the job row and insert its results.
+
+        The job's terminal status, return code, duration, and error are written
+        back onto the ``jobs`` row, and every parsed :class:`PolyResult` is
+        appended to the ``results`` table in a single transaction.
+
+        Args:
+            outcome: The terminal outcome produced by the runner.
+        """
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE jobs
+                   SET status=?, returncode=?, duration_s=?, error=?
+                 WHERE job_id=?
+                """,
+                (
+                    outcome.status.value,
+                    outcome.returncode,
+                    outcome.duration_s,
+                    outcome.error,
+                    outcome.job_id,
+                ),
+            )
+            for result in outcome.results:
+                self._insert_result(conn, result)
+
+    def save_result(self, result: PolyResult) -> None:
+        """Insert a single parsed polynomial result.
+
+        Args:
+            result: The parsed result to persist.
+        """
+        with self._connect() as conn:
+            self._insert_result(conn, result)
+
+    @staticmethod
+    def _insert_result(conn: sqlite3.Connection, result: PolyResult) -> None:
+        """Insert one :class:`PolyResult` row using an open connection."""
+        conn.execute(
+            """
+            INSERT INTO results (
+                job_id, n, coeffs, y0, y1, skew, lognorm, alpha, exp_e, e,
+                murphy_e, stage, raw, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                result.job_id,
+                result.n,
+                json.dumps(result.coeffs),
+                str(result.y0) if result.y0 is not None else None,
+                str(result.y1) if result.y1 is not None else None,
+                result.skew,
+                result.lognorm,
+                result.alpha,
+                result.exp_e,
+                result.e,
+                result.murphy_e,
+                result.stage,
+                result.raw,
+                result.created_at.isoformat(),
+            ),
+        )
+
+    # --- reads --------------------------------------------------------------
+
+    def get_results(self, job_id: str) -> list[PolyResult]:
+        """Return all results for a job, most recently created first.
+
+        Args:
+            job_id: Job whose results to fetch.
+
+        Returns:
+            A list of :class:`PolyResult` (possibly empty).
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM results WHERE job_id=? ORDER BY created_at DESC",
+                (job_id,),
+            ).fetchall()
+        return [self._row_to_result(row) for row in rows]
+
+    def best_results(self, limit: int = 10) -> list[PolyResult]:
+        """Return the globally best polynomials by Murphy's E, descending.
+
+        Args:
+            limit: Maximum number of rows to return.
+
+        Returns:
+            Up to ``limit`` :class:`PolyResult` with a non-null Murphy's E,
+            ordered from best (highest) to worst.
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM results
+                 WHERE murphy_e IS NOT NULL
+                 ORDER BY murphy_e DESC
+                 LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [self._row_to_result(row) for row in rows]
+
+    @staticmethod
+    def _row_to_result(row: sqlite3.Row) -> PolyResult:
+        """Reconstruct a :class:`PolyResult` from a database row."""
+        return PolyResult(
+            job_id=row["job_id"],
+            n=row["n"],
+            coeffs=json.loads(row["coeffs"]),
+            y0=int(row["y0"]) if row["y0"] is not None else None,
+            y1=int(row["y1"]) if row["y1"] is not None else None,
+            skew=row["skew"],
+            lognorm=row["lognorm"],
+            alpha=row["alpha"],
+            exp_e=row["exp_e"],
+            e=row["e"],
+            murphy_e=row["murphy_e"],
+            stage=row["stage"],
+            raw=row["raw"],
+            created_at=row["created_at"],
+        )

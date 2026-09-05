@@ -1,0 +1,238 @@
+# (69ced0b19) /home/gaultier/opt/cado-nfs/build/DESKTOP-95F6297/polyselect/polyselect_ropt -inputpolys inputpolys.txt -t 4 -ropteffort 5
+# Compiled with gcc 15.2.0
+# Compilation flags (C) -Werror=all -Werror=extra -std=c99 -Wall -Wextra -O2  -msse3 -mssse3 -msse4.1 -mpopcnt -mavx -mpclmul -mavx2 -mavx512f -mavx512vl -mavx512dq
+# Compilation flags (C++) -Werror=extra -Werror=all -export-dynamic -std=c++20 -Wno-c++11-compat -Wall -Wextra -O2  -Wno-literal-suffix -msse3 -mssse3 -msse4.1 -mpopcnt -mavx -mpclmul -mavx2 -mavx512f -mavx512vl -mavx512dq
+# Info: Will use 4 threads
+# Info: ropteffort = 5
+# Info: L1_cachesize = 49152, size_tune_sievearray = 24576
+# Reading polynomials from inputpolys.txt
+# 8 polynomial(s) read.
+# Info: Using OpenMP with 4 thread(s)
+
+### input polynomial 0 ###
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -1183964953582
+# Y1: 521265463
+# c0: -436755491733
+# c1: 142282746540
+# c2: -62380376
+# c3: -310
+# c4: 180
+# skew: 668.038
+# # side 1 lognorm 17.62, exp_E 14.47, alpha 0.39 (proj -1.37), 2 real roots
+
+### input polynomial 1 ###
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -1101367097539
+# Y1: 1658306047
+# c0: 329599053930
+# c1: 23550669174
+# c2: -35871362
+# c3: -343
+# c4: 240
+# skew: 329.601
+# # side 1 lognorm 16.50, exp_E 14.44, alpha -0.29 (proj -1.21), 2 real roots
+
+### input polynomial 2 ###
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -926382442105
+# Y1: 310410623
+# c0: 428699513996
+# c1: 170079717367
+# c2: -56612789
+# c3: -211
+# c4: 480
+# skew: 512.645
+# # side 1 lognorm 18.09, exp_E 15.05, alpha -0.30 (proj -1.21), 2 real roots
+
+### input polynomial 3 ###
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -855561905291
+# Y1: 1324747877
+# c0: -394663688525
+# c1: 163508900547
+# c2: -251848357
+# c3: -756
+# c4: 660
+# skew: 446.219
+# # side 1 lognorm 18.13, exp_E 14.52, alpha -0.98 (proj -1.75), 2 real roots
+
+### root-optimized polynomial 1 ###
+n: 353493749731236273014678071260920590602836471602131
+Y0: -643674628567
+Y1: 1658306047
+c0: -2145678105312000
+c1: 5565913694280
+c2: 73538074
+c3: 264617
+c4: 240
+skew: 1762.759
+# side 1 lognorm 20.33, E 15.32, alpha -5.01 (proj -1.21), 2 real roots
+# side 1 MurphyE(Bf=1.000e+07,Bg=5.000e+06,area=1.000e+16)=6.114e-06
+### Best MurphyE so far is 6.114e-06, av. exp_E 14.62, av. E 15.32
+
+### input polynomial 4 ###
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -805638752090
+# Y1: 626181797
+# c0: 191757013311
+# c1: 293331257722
+# c2: -228062788
+# c3: -1176
+# c4: 840
+# skew: 506.514
+# # side 1 lognorm 18.61, exp_E 15.03, alpha -0.85 (proj -1.55), 2 real roots
+
+### root-optimized polynomial 3 ###
+n: 353493749731236273014678071260920590602836471602131
+Y0: 504954164388
+Y1: 1324747877
+c0: 117002755503753
+c1: -87387939762
+c2: -458814087
+c3: 903508
+c4: 220
+skew: 692.944
+# side 1 lognorm 18.65, E 14.75, alpha -3.90 (proj -1.13), 2 real roots
+# side 1 MurphyE(Bf=1.000e+07,Bg=5.000e+06,area=1.000e+16)=7.171e-06
+### Best MurphyE so far is 7.171e-06, av. exp_E 14.70, av. E 15.04
+
+### input polynomial 5 ###
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -756452301584
+# Y1: 858745127
+# c0: -129003063549
+# c1: 307709507477
+# c2: -349014207
+# c3: -527
+# c4: 1080
+# skew: 470.365
+# # side 1 lognorm 18.71, exp_E 15.44, alpha -1.03 (proj -1.21), 2 real roots
+
+### root-optimized polynomial 0 ###
+n: 353493749731236273014678071260920590602836471602131
+Y0: -965033459122
+Y1: 521265463
+c0: -1385933735761357
+c1: -1974309767870
+c2: 1691537413
+c3: 302090
+c4: 180
+skew: 1574.073
+# side 1 lognorm 19.74, E 15.77, alpha -3.97 (proj -1.14), 2 real roots
+# side 1 MurphyE(Bf=1.000e+07,Bg=5.000e+06,area=1.000e+16)=6.091e-06
+### Best MurphyE so far is 7.171e-06, av. exp_E 14.82, av. E 15.28
+
+### input polynomial 6 ###
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -757822557627
+# Y1: 60624553
+# c0: -184084981767
+# c1: 13750214722
+# c2: 2329418
+# c3: -102842
+# c4: 1080
+# skew: 167.468
+# # side 1 lognorm 16.66, exp_E 15.32, alpha -0.72 (proj -1.44), 2 real roots
+
+### root-optimized polynomial 2 ###
+n: 353493749731236273014678071260920590602836471602131
+Y0: -967667054964
+Y1: 310410623
+c0: 127913422806435
+c1: 132186401876
+c2: -5584280
+c3: -255571
+c4: 480
+skew: 764.100
+# side 1 lognorm 18.86, E 15.15, alpha -3.71 (proj -1.21), 0 real root
+# side 1 MurphyE(Bf=1.000e+07,Bg=5.000e+06,area=1.000e+16)=6.481e-06
+### Best MurphyE so far is 7.171e-06, av. exp_E 14.89, av. E 15.25
+
+### input polynomial 7 ###
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -588355942795
+# Y1: 1475801339
+# c0: -677203716903
+# c1: -22139803458
+# c2: 262327949
+# c3: 982994
+# c4: 2160
+# skew: 134.106
+# # side 1 lognorm 17.60, exp_E 15.22, alpha -1.44 (proj -1.67), 2 real roots
+
+### root-optimized polynomial 4 ###
+n: 353493749731236273014678071260920590602836471602131
+Y0: -1212030738343
+Y1: 626181797
+c0: 150356889299500
+c1: 3157070139918
+c2: 18534533
+c3: -2181816
+c4: 840
+skew: 986.266
+# side 1 lognorm 20.10, E 15.63, alpha -4.47 (proj -1.43), 2 real roots
+# side 1 MurphyE(Bf=1.000e+07,Bg=5.000e+06,area=1.000e+16)=6.250e-06
+### Best MurphyE so far is 7.171e-06, av. exp_E 14.93, av. E 15.32
+
+### root-optimized polynomial 5 ###
+n: 353493749731236273014678071260920590602836471602131
+Y0: -432705388705
+Y1: 858745127
+c0: -5153732170939104
+c1: 10678643532488
+c2: 571385676
+c3: 1628113
+c4: 1080
+skew: 1441.143
+# side 1 lognorm 21.38, E 16.87, alpha -4.52 (proj -1.21), 2 real roots
+# side 1 MurphyE(Bf=1.000e+07,Bg=5.000e+06,area=1.000e+16)=5.097e-06
+### Best MurphyE so far is 7.171e-06, av. exp_E 14.93, av. E 15.58
+
+### root-optimized polynomial 7 ###
+n: 353493749731236273014678071260920590602836471602131
+Y0: 236617005706
+Y1: 1475801339
+c0: -43702072185628
+c1: -387000280101
+c2: 5960562647
+c3: 5812754
+c4: 2160
+skew: 209.958
+# side 1 lognorm 20.36, E 16.83, alpha -3.53 (proj -1.67), 2 real roots
+# side 1 MurphyE(Bf=1.000e+07,Bg=5.000e+06,area=1.000e+16)=5.380e-06
+### Best MurphyE so far is 7.171e-06, av. exp_E 14.93, av. E 15.76
+
+### root-optimized polynomial 6 ###
+n: 353493749731236273014678071260920590602836471602131
+Y0: -746788888981
+Y1: 60624553
+c0: -159092589833584
+c1: 790366338392
+c2: 100196653
+c3: 683398
+c4: 1080
+skew: 723.135
+# side 1 lognorm 19.66, E 14.80, alpha -4.85 (proj -1.67), 2 real roots
+# side 1 MurphyE(Bf=1.000e+07,Bg=5.000e+06,area=1.000e+16)=7.487e-06
+### Best MurphyE so far is 7.487e-06, av. exp_E 14.93, av. E 15.64
+
+
+# Stat: total phase took 2.48s
+# Stat: rootsieve took 2.45s
+# Stat:  (stage 1 took 0.00s)
+# Stat:  (tuning took 1.82s)
+# Stat:  (stage 2 (sieving) took 0.59s)
+# 0-th best polynomial found (revision 69ced0b19):
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -746788888981
+# Y1: 60624553
+# c0: -159092589833584
+# c1: 790366338392
+# c2: 100196653
+# c3: 683398
+# c4: 1080
+# skew: 723.135
+# # side 1 lognorm 19.66, E 14.80, alpha -4.85 (proj -1.67), 2 real roots
+# # side 1 MurphyE(Bf=1.000e+07,Bg=5.000e+06,area=1.000e+16)=7.487e-06
+# Average exp_E: 14.93, average E: 15.64

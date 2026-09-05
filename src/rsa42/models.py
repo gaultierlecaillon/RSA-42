@@ -1,0 +1,153 @@
+"""Pydantic schemas shared across the harness.
+
+These models are the contract between the execution layer (:mod:`rsa42.runner`),
+the extraction layer (:mod:`rsa42.parser`), the persistence layer
+(:mod:`rsa42.storage`), and the exploration strategies. They carry no behavior
+beyond validation so that each layer stays decoupled.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Optional
+
+from pydantic import BaseModel, Field
+
+
+def _utcnow() -> datetime:
+    """Return a timezone-aware UTC timestamp."""
+    return datetime.now(timezone.utc)
+
+
+class JobStatus(str, Enum):
+    """Lifecycle status of a polynomial-selection job."""
+
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    TIMEOUT = "timeout"
+    FAILED = "failed"
+
+
+class PolySelectJob(BaseModel):
+    """A single polynomial-selection unit of work.
+
+    A job describes one invocation of the two-stage pipeline for a given ``N``
+    over a coefficient search window. Strategies emit these; the runner consumes
+    them.
+
+    Attributes:
+        job_id: Stable unique identifier (also used as the scratch subdir name).
+        n: The integer to be factored, as a decimal string (RSA-sized, so it
+            exceeds native int ranges in other languages; kept as ``str`` to
+            avoid any lossy conversion at the boundaries).
+        degree: Algebraic polynomial degree (``-d``).
+        p: Prime bound for the degree-1 coefficient of ``g(x)`` (``-P``): the
+            leading coeff of ``g`` has two prime factors in ``[P, 2P]``. This is
+            a required ``polyselect`` parameter (confirmed in Phase 1 against the
+            pinned build); a run fails without it.
+        admin: Lower bound of the leading-coefficient search range (``-admin``).
+        admax: Upper bound of the leading-coefficient search range (``-admax``).
+        incr: Increment / ``ad`` step (``-incr``); optional.
+        nq: Number of special-q's to consider (``-nq``); optional.
+        ropteffort: Root-sieve effort for stage-2 ``polyselect_ropt``
+            (``-ropteffort``); optional.
+        threads: Worker threads for the stage (``-t``); optional.
+        timeout_s: Per-stage wall-clock timeout override; falls back to the
+            configured default when unset.
+        strategy: Name of the strategy that produced this job (provenance).
+        extra_args: Escape hatch for additional raw CLI flags.
+    """
+
+    job_id: str
+    n: str
+    degree: int = Field(ge=1)
+    p: int = Field(ge=1)
+    admin: int = Field(ge=0)
+    admax: int = Field(ge=0)
+    incr: Optional[int] = None
+    nq: Optional[int] = None
+    ropteffort: Optional[int] = None
+    threads: Optional[int] = None
+    timeout_s: Optional[float] = None
+    strategy: Optional[str] = None
+    extra_args: dict[str, str] = Field(default_factory=dict)
+
+
+class PolyResult(BaseModel):
+    """Parsed metrics for one candidate polynomial.
+
+    Produced by :mod:`rsa42.parser` from raw stage output and persisted by
+    :mod:`rsa42.storage`. ``murphy_e`` is the primary optimization target.
+
+    Attributes:
+        job_id: Identifier of the job this result belongs to.
+        n: The factored integer (decimal string), echoed for self-contained rows.
+        coeffs: Algebraic polynomial coefficients ``c0..cN`` (index == power).
+        y0: Linear polynomial constant term ``Y0``.
+        y1: Linear polynomial leading term ``Y1``.
+        skew: Optimal skewness.
+        lognorm: Log-2 norm of the polynomial.
+        alpha: Alpha value (root property contribution).
+        exp_e: Expected E value reported by size optimization (stage-1 metric,
+            ``exp_E`` in CADO-NFS output). Present on size-optimized polynomials.
+        e: The ``E`` value reported alongside root optimization (stage-2
+            ``E`` in the ``# side 1 ...`` comment). Distinct from Murphy's E.
+        murphy_e: Murphy's E score — the quantity strategies maximize. Only
+            emitted by stage-2 root optimization.
+        stage: Which pipeline stage produced this ("size" or "root").
+        raw: The raw text block this result was parsed from (for audit).
+        created_at: Parse/ingest timestamp (UTC).
+    """
+
+    job_id: str
+    n: str
+    coeffs: list[int] = Field(default_factory=list)
+    y0: Optional[int] = None
+    y1: Optional[int] = None
+    skew: Optional[float] = None
+    lognorm: Optional[float] = None
+    alpha: Optional[float] = None
+    exp_e: Optional[float] = None
+    e: Optional[float] = None
+    murphy_e: Optional[float] = None
+    stage: Optional[str] = None
+    raw: Optional[str] = None
+    created_at: datetime = Field(default_factory=_utcnow)
+
+
+class RunOutcome(BaseModel):
+    """Result of executing a job through the runner.
+
+    Bundles the process-level outcome with any parsed polynomials, keeping the
+    execution result distinct from the extracted metrics.
+
+    Attributes:
+        job_id: Identifier of the executed job.
+        status: Terminal :class:`JobStatus`.
+        returncode: Final subprocess exit code (``None`` if killed/timed out).
+        duration_s: Wall-clock execution time in seconds.
+        results: Polynomials parsed from the run (best-first is not guaranteed;
+            callers select by ``murphy_e``).
+        stdout: Captured standard output.
+        stderr: Captured standard error.
+        error: Human-readable failure detail when ``status`` is not COMPLETED.
+    """
+
+    job_id: str
+    status: JobStatus
+    returncode: Optional[int] = None
+    duration_s: Optional[float] = None
+    results: list[PolyResult] = Field(default_factory=list)
+    stdout: Optional[str] = None
+    stderr: Optional[str] = None
+    error: Optional[str] = None
+
+    @property
+    def best(self) -> Optional[PolyResult]:
+        """Return the parsed result with the highest Murphy's E, if any."""
+        scored = [r for r in self.results if r.murphy_e is not None]
+        if not scored:
+            return None
+        return max(scored, key=lambda r: r.murphy_e)  # type: ignore[arg-type]

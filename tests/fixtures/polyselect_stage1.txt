@@ -1,0 +1,235 @@
+# (69ced0b19) /home/gaultier/opt/cado-nfs/build/DESKTOP-95F6297/polyselect/polyselect -n 353493749731236273014678071260920590602836471602131 -degree 4 -P 2000 -admin 0 -admax 2000 -incr 60 -nq 256 -t 4
+# Compiled with gcc 15.2.0
+# Compilation flags (C) -Werror=all -Werror=extra -std=c99 -Wall -Wextra -O2  -msse3 -mssse3 -msse4.1 -mpopcnt -mavx -mpclmul -mavx2 -mavx512f -mavx512vl -mavx512dq
+# Compilation flags (C++) -Werror=extra -Werror=all -export-dynamic -std=c++20 -Wno-c++11-compat -Wall -Wextra -O2  -Wno-literal-suffix -msse3 -mssse3 -msse4.1 -mpopcnt -mavx -mpclmul -mavx2 -mavx512f -mavx512vl -mavx512dq
+# 1 nodes, 1 league on each
+# Info: initializing 247 P primes took 0ms
+# 4 teams per league, 4 team(s) in total
+# 1 threads per team, 4 threads in total
+# thread 0 completed ad=60 at time=0.00s ; ad: 0.00s
+# thread 1 completed ad=120 at time=0.00s ; ad: 0.00s
+# thread 2 completed ad=180 at time=0.00s ; ad: 0.00s
+# thread 3 completed ad=240 at time=0.00s ; ad: 0.00s
+# thread 0 completed ad=300 at time=0.00s ; ad: 0.00s
+# thread 0 completed ad=360 at time=0.00s ; ad: 0.00s
+# Raw polynomial:
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -1183964953582
+# Y1: 521265463
+# c0: -436755491733
+# c1: 142282746540
+# c2: -62380376
+# c3: -310
+# c4: 180
+# raw exp_E 14.45, lognorm 17.61, skew 610.22, 2 rroots
+#
+# Size-optimized polynomial:
+n: 353493749731236273014678071260920590602836471602131
+Y0: -1183964953582
+Y1: 521265463
+c0: -436755491733
+c1: 142282746540
+c2: -62380376
+c3: -310
+c4: 180
+# exp_E 14.45, lognorm 17.61, skew 610.22, 2 rroots
+
+# thread 2 completed ad=420 at time=0.00s ; ad: 0.00s
+# Raw polynomial:
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -1101367097539
+# Y1: 1658306047
+# c0: 329599053930
+# c1: 23550669174
+# c2: -35871362
+# c3: -343
+# c4: 240
+# raw exp_E 14.43, lognorm 16.49, skew 309.17, 2 rroots
+#
+# Size-optimized polynomial:
+n: 353493749731236273014678071260920590602836471602131
+Y0: -1101367097539
+Y1: 1658306047
+c0: 329599053930
+c1: 23550669174
+c2: -35871362
+c3: -343
+c4: 240
+# exp_E 14.43, lognorm 16.49, skew 309.17, 2 rroots
+
+# thread 1 completed ad=540 at time=0.00s ; ad: 0.00s
+# thread 0 completed ad=480 at time=0.00s ; ad: 0.00s
+# thread 2 completed ad=600 at time=0.00s ; ad: 0.00s
+# thread 3 completed ad=660 at time=0.00s ; ad: 0.00s
+# thread 1 completed ad=720 at time=0.00s ; ad: 0.00s
+# thread 0 completed ad=780 at time=0.00s ; ad: 0.00s
+# Raw polynomial:
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -926382442105
+# Y1: 310410623
+# c0: 428699513996
+# c1: 170079717367
+# c2: -56612789
+# c3: -211
+# c4: 480
+# raw exp_E 15.02, lognorm 18.06, skew 462.00, 2 rroots
+#
+# Size-optimized polynomial:
+n: 353493749731236273014678071260920590602836471602131
+Y0: -926382442105
+Y1: 310410623
+c0: 428699513996
+c1: 170079717367
+c2: -56612789
+c3: -211
+c4: 480
+# exp_E 15.02, lognorm 18.06, skew 462.00, 2 rroots
+
+# thread 2 completed ad=840 at time=0.00s ; ad: 0.00s
+# Raw polynomial:
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -855561905291
+# Y1: 1324747877
+# c0: -394663688525
+# c1: 163508900547
+# c2: -251848357
+# c3: -756
+# c4: 660
+# raw exp_E 14.52, lognorm 18.13, skew 429.45, 2 rroots
+#
+# Size-optimized polynomial:
+n: 353493749731236273014678071260920590602836471602131
+Y0: -855561905291
+Y1: 1324747877
+c0: -394663688525
+c1: 163508900547
+c2: -251848357
+c3: -756
+c4: 660
+# exp_E 14.52, lognorm 18.13, skew 429.45, 2 rroots
+
+# thread 3 completed ad=960 at time=0.01s ; ad: 0.00s
+# thread 0 completed ad=900 at time=0.01s ; ad: 0.00s
+# thread 1 completed ad=1020 at time=0.01s ; ad: 0.00s
+# Raw polynomial:
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -805638752090
+# Y1: 626181797
+# c0: 191757013311
+# c1: 293331257722
+# c2: -228062788
+# c3: -1176
+# c4: 840
+# raw exp_E 15.01, lognorm 18.59, skew 468.46, 2 rroots
+#
+# thread 1 completed ad=1140 at time=0.01s ; ad: 0.00s
+# Size-optimized polynomial:
+n: 353493749731236273014678071260920590602836471602131
+Y0: -805638752090
+Y1: 626181797
+c0: 191757013311
+c1: 293331257722
+c2: -228062788
+c3: -1176
+c4: 840
+# exp_E 15.01, lognorm 18.59, skew 468.46, 2 rroots
+
+# thread 3 completed ad=1080 at time=0.01s ; ad: 0.00s
+# thread 2 completed ad=1260 at time=0.01s ; ad: 0.00s
+# thread 1 completed ad=1200 at time=0.01s ; ad: 0.00s
+# thread 0 completed ad=1320 at time=0.01s ; ad: 0.00s
+# Raw polynomial:
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -756452301584
+# Y1: 858745127
+# c0: -129003063549
+# c1: 307709507477
+# c2: -349014207
+# c3: -527
+# c4: 1080
+# raw exp_E 15.43, lognorm 18.71, skew 443.27, 2 rroots
+#
+# Size-optimized polynomial:
+n: 353493749731236273014678071260920590602836471602131
+Y0: -756452301584
+Y1: 858745127
+c0: -129003063549
+c1: 307709507477
+c2: -349014207
+c3: -527
+c4: 1080
+# exp_E 15.43, lognorm 18.71, skew 443.27, 2 rroots
+
+# Raw polynomial:
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -756367568355
+# Y1: 60624553
+# c0: 146198546601
+# c1: 13744035490
+# c2: -1342726
+# c3: 838
+# c4: 1080
+# raw exp_E 15.36, lognorm 16.70, skew 152.20, 2 rroots
+#
+# Size-optimized polynomial:
+n: 353493749731236273014678071260920590602836471602131
+Y0: -757822557627
+Y1: 60624553
+c0: -184084981767
+c1: 13750214722
+c2: 2329418
+c3: -102842
+c4: 1080
+# exp_E 15.29, lognorm 16.63, skew 151.88, 2 rroots
+
+# Raw polynomial:
+# n: 353493749731236273014678071260920590602836471602131
+# Y0: -756597295441
+# Y1: 1475801339
+# c0: 190713978566
+# c1: 353775078109
+# c2: -690614589
+# c3: -983
+# c4: 1080
+# raw exp_E 15.46, lognorm 18.83, skew 482.34, 2 rroots
+#
+# Size-optimized polynomial:
+n: 353493749731236273014678071260920590602836471602131
+Y0: -588355942795
+Y1: 1475801339
+c0: -677203716903
+c1: -22139803458
+c2: 262327949
+c3: 982994
+c4: 2160
+# exp_E 15.19, lognorm 17.58, skew 118.41, 2 rroots
+
+# thread 2 completed ad=1440 at time=0.01s ; ad: 0.00s
+# thread 0 completed ad=1380 at time=0.01s ; ad: 0.00s
+# thread 1 completed ad=1500 at time=0.01s ; ad: 0.00s
+# thread 2 completed ad=1620 at time=0.01s ; ad: 0.00s
+# thread 3 completed ad=1560 at time=0.01s ; ad: 0.00s
+# thread 1 completed ad=1680 at time=0.01s ; ad: 0.00s
+# thread 0 completed ad=1740 at time=0.01s ; ad: 0.00s
+# thread 3 completed ad=1860 at time=0.01s ; ad: 0.00s
+# thread 2 completed ad=1800 at time=0.01s ; ad: 0.00s
+# thread 2 exits at time=0.01s
+# thread 1 completed ad=1920 at time=0.01s ; ad: 0.00s
+# thread 0 completed ad=1980 at time=0.01s ; ad: 0.00s
+# thread 3 exits at time=0.01s
+# thread 1 exits at time=0.01s
+# thread 0 exits at time=0.01s
+# Stat: potential collisions=15.17 (3.70e+02/s)
+# Stat: raw lognorm (nr/min/av/max/std): 18/16.49/18.04/18.87/0.64
+# Stat: raw proj. alpha (nr/min/av/max/std): 18/-2.08/-1.42/-1.14/0.23
+# Stat: discarded 14 polynomials because f[d]*f[d-2] > 0
+# Stat: optimized lognorm (nr/min/av/max/std): 8/16.49/17.72/18.71/0.77
+# Stat: opt proj. alpha (nr/min/av/max/std): 8/-1.75/-1.43/-1.21/0.20
+# Stat: discarded 9 polynomials because f[d-1]*f[d-3] > 0
+# Stat: exp_E (nr/min/av/max/std): 8/14.43/14.92/15.43/0.37
+# Stat: tried 33 ad-value(s), 17 size-optimized polynomials, kept 8
+# Stat: best exp_E after size optimization:        15.43
+# Stat: total phase took 0.04s
+# Stat: total phase took (WCT) 0.01s
+# Stat: size-optimization took 0.00s
+# Stat: peak mem usage 361.67 MB

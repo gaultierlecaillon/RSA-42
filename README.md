@@ -7,9 +7,10 @@ pipeline, parses the resulting polynomial metrics (Murphy's **E**, **alpha**,
 coefficients, skewness, lognorm), persists them to SQLite, and exposes pluggable
 meta-exploration strategies for searching the coefficient space.
 
-> **Status:** Phases 0 and 2 complete (system provisioning + Python harness).
-> Phase 1 (build CADO-NFS and validate parser/stage-2 against *real* output) is
-> pending — see [Phase 1 validation](#phase-1-validation-pending) below.
+> **Status:** Phases 0, 1, and 2 complete (system provisioning, CADO-NFS build &
+> verification, Python harness). The parser regexes are validated against real
+> output captured from the pinned build, and the stage-2 form is classified and
+> wired. See [Testing](#testing) and [Phase 1 validation](#phase-1-validation-pending).
 
 ## Architecture
 
@@ -81,7 +82,7 @@ Configuration is entirely environment-driven (via `.env` or real env vars):
 Drive a strategy through the pipeline:
 
 ```bash
-rsa42 run -n <decimal N> --degree 6 \
+rsa42 run -n <decimal N> --degree 6 -P 2000 \
     --admin 0 --admax 100000 --window 10000 \
     --strategy grid --budget 8 --concurrency 4 --threads 2
 ```
@@ -89,6 +90,7 @@ rsa42 run -n <decimal N> --degree 6 \
 Key `run` options:
 
 - `--strategy {grid,random}` — exploration strategy (default `grid`).
+- `-P` / `--p` — prime bound `-P` for `g(x)`'s degree-1 coeff (required by `polyselect`).
 - `--budget` — max jobs to execute (bounds unbounded strategies like `random`).
 - `--concurrency` — max jobs running simultaneously.
 - `--seed` — PRNG seed for the `random` strategy (reproducibility).
@@ -107,24 +109,22 @@ rsa42 best --limit 10
 pytest
 ```
 
-Parser unit tests live under `tests/`. They currently exercise the parser
-against representative CADO-NFS-style output; once Phase 1 captures *real* output
-from the pinned build, the fixtures should be reseeded from it (see below).
+Parser unit tests live under `tests/`. They exercise the parser against real
+output captured from the pinned build `69ced0b19` (fixtures under
+`tests/fixtures/`).
 
-## Phase 1 validation (pending)
+## Phase 1 validation (complete)
 
-Two pieces of the harness are deliberately provisional until CADO-NFS is built
-and its real output is captured:
+Two pieces of the harness were provisional until CADO-NFS was built and its real
+output captured. Both are now resolved against the pinned build `69ced0b19`:
 
-1. **`parser.py` regexes** are derived from CADO-NFS's documented polynomial
-   file format and typical `polyselect` log lines. They **must** be re-validated
-   against real captured output from the pinned build and the test fixtures
-   reseeded from it.
-2. **Stage-2 invocation** (`runner.Stage2Mode`) is a structured placeholder. Phase 1
-   must classify the actual stage-2 artifact as one of `standalone`
-   (`polyselect_ropt` binary), `flag` (`polyselect --ropt`), or `python`
-   (`polyselect_ropt.py`), and the default wired accordingly. Only
-   `PolyselectRunner._stage2_argv` should need to change.
+1. **`parser.py` regexes** were derived from and validated against real captured
+   output (fixtures under `tests/fixtures/polyselect_size.txt` stage-1 and
+   `polyselect_root.txt` stage-2). The unit tests in `tests/test_parser.py` lock
+   these in.
+2. **Stage-2 invocation** is classified as the standalone `polyselect_ropt`
+   binary (`--stage2-mode standalone`, the default). Only
+   `PolyselectRunner._stage2_argv` needs to change if a future ref alters it.
 
 ### Reproducibility — CADO-NFS ref pinning
 
@@ -135,9 +135,12 @@ exact ref (tag + resolved commit hash) here and in the build script. The parser
 fixtures are valid only for the pinned ref; bumping it requires re-capturing
 output and re-validating the regexes.
 
-- **Pinned CADO-NFS ref:** _to be recorded in Phase 1._
-- **Resolved commit hash:** _to be recorded in Phase 1._
-- **Stage-2 form found:** _to be recorded in Phase 1._
+- **Pinned CADO-NFS ref:** `69ced0b19`
+- **Resolved commit hash:** `69ced0b19` (revision echoed in every capture's first line)
+- **Stage-2 form found:** standalone C++ `polyselect_ropt` binary, invoked as
+  `polyselect_ropt -inputpolys <stage1_stdout>` (stage-1 raw stdout is accepted
+  directly as the input-polynomial file). Wired as `--stage2-mode standalone`
+  (the default) in `runner.Stage2Mode`.
 
 ## License
 

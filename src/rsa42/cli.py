@@ -51,6 +51,7 @@ def _build_strategy(args: argparse.Namespace) -> Strategy:
         raise SystemExit(f"unknown strategy {args.strategy!r}; choose from: {known}")
 
     kwargs: dict[str, object] = {
+        "p": args.p,
         "admin": args.admin,
         "admax": args.admax,
         "window": args.window,
@@ -214,6 +215,14 @@ def _build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="drive a strategy through the pipeline")
     run.add_argument("-n", required=True, help="integer to factor (decimal string)")
     run.add_argument("--degree", "-d", type=int, required=True, help="polynomial degree")
+    run.add_argument(
+        "-P",
+        "--p",
+        dest="p",
+        type=int,
+        required=True,
+        help="prime bound -P for g(x)'s degree-1 coeff (required by polyselect)",
+    )
     run.add_argument("--admin", type=int, required=True, help="leading-coeff lower bound")
     run.add_argument("--admax", type=int, required=True, help="leading-coeff upper bound")
     run.add_argument("--window", type=int, required=True, help="per-job coeff window width")

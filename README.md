@@ -1,147 +1,102 @@
 # RSA-42
 
-An asynchronous Python harness that orchestrates [CADO-NFS](https://gitlab.inria.fr/cado-nfs/cado-nfs)
-polynomial selection for the General Number Field Sieve (GNFS) on RSA-sized `N`
-(180–220 digits). It drives the two-stage `polyselect` → root-optimization
-pipeline, parses the resulting polynomial metrics (Murphy's **E**, **alpha**,
-coefficients, skewness, lognorm), persists them to SQLite, and exposes pluggable
-meta-exploration strategies for searching the coefficient space.
+Async Python harness for GNFS polynomial selection on RSA-sized integers (180–220 digits).
 
-> **Status:** Phases 0, 1, and 2 complete (system provisioning, CADO-NFS build &
-> verification, Python harness). The parser regexes are validated against real
-> output captured from the pinned build, and the stage-2 form is classified and
-> wired. See [Testing](#testing) and [Phase 1 validation](#phase-1-validation-pending).
+Wraps [CADO-NFS](https://gitlab.inria.fr/cado-nfs/cado-nfs) `polyselect` / `polyselect_ropt` with an orchestration layer that runs the two-stage pipeline concurrently, parses polynomial metrics (Murphy's **E**, **alpha**, coefficients), persists results to SQLite, and exposes pluggable strategies for searching the coefficient space.
 
-## Architecture
+## Quick start
 
-The harness is built around a strict separation of concerns so each layer stays
-independently testable and replaceable:
+```bash
+# 1. System packages (one-time, Ubuntu/WSL2)
+sudo apt install -y build-essential cmake libgmp-dev libmpfr-dev libmpc-dev zlib1g-dev
 
-| Layer | Module | Responsibility |
-|-------|--------|----------------|
-| Config | `rsa42.config` | Env-driven settings (`pydantic-settings`); zero hardcoded paths. |
-| Models | `rsa42.models` | `PolySelectJob`, `PolyResult`, `RunOutcome` schemas — the contracts between layers. |
-| Execution | `rsa42.runner` | Async subprocess orchestration: spawn → timeout → kill → scratch cleanup. Never interprets output. |
-| Extraction | `rsa42.parser` | Pure `stdout → PolyResult`. No process/IO concerns; trivially unit-testable. |
-| Persistence | `rsa42.storage` | SQLite (stdlib `sqlite3`) for jobs and results. The only module that touches the DB. |
-| Strategies | `rsa42.strategies` | Pluggable exploration (`base` + `grid`/`random` baselines). Never spawns processes or touches the DB. |
-| Driver | `rsa42.cli` | The only component that wires the others: `propose → run_job → save_outcome → observe`. |
+# 2. Build CADO-NFS (~10-20 min on 16 cores)
+git clone https://gitlab.inria.fr/cado-nfs/cado-nfs.git ~/opt/cado-nfs
+cd ~/opt/cado-nfs && git checkout 69ced0b19 && make -j$(nproc)
 
-Data flow:
+# 3. Python setup
+git clone <this-repo> && cd rsa-42
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e '.[dev]'
+cp .env.example .env   # edit CADO_BIN_DIR to match your build
 
-```
-strategy.propose() ── PolySelectJob ──► runner.run_job() ── RunOutcome ──► storage.save_outcome()
-        ▲                                                          │
-        └──────────────────── strategy.observe() ◄────────────────┘
+# 4. Run
+rsa42 run \
+    -n 353493749731236273014678071260920590602836471602131 \
+    --degree 6 -P 2000 \
+    --admin 0 --admax 100000 \
+    --strategy grid --budget 8 --concurrency 4
+
+# 5. Query results
+rsa42 best --limit 5
 ```
 
-### Design invariants
+## What it does
 
-- **Execution is decoupled from extraction.** `runner.py` only orchestrates
-  processes; `parser.py` only turns text into structured results. Neither knows
-  about the other's internals.
-- **Resilient main loop.** Every stage runs under a wall-clock timeout; on expiry
-  the process is killed and reaped. Per-run scratch is removed in a `finally`
-  block so a crash / timeout / kill can never leak files. A single failing job is
-  folded into a `RunOutcome` and never propagates an exception that would crash
-  the driver.
-- **Scratch stays off `/tmp`.** Each job runs in its own subdir under `WORK_DIR`;
-  the child's `TMPDIR`/`TMP`/`TEMP` are pointed there so CADO-NFS intermediate
-  files never land in the system temp.
-- **Type hints + docstrings throughout.**
+Finding a good polynomial pair `(f, g)` for the General Number Field Sieve is a search over a high-dimensional coefficient space. CADO-NFS provides the sieving tools; this harness automates the search:
+
+1. A **strategy** partitions or samples the coefficient search space, emitting jobs.
+2. Each job runs the **two-stage pipeline** concurrently: size optimization (`polyselect`) then root optimization (`polyselect_ropt`).
+3. **Parser** extracts metrics from raw output — Murphy's E, alpha, lognorm, skew, coefficients.
+4. **Storage** persists everything to SQLite for cross-run comparison.
+5. The strategy **observes** each outcome and adapts subsequent proposals.
+
+Strategies ship as pluggable baselines (`grid`, `random`). Custom strategies subclass `Strategy` and implement `propose()` / `observe()`.
+
+## Project structure
+
+```
+src/rsa42/
+├── config.py           # env-driven settings (pydantic-settings)
+├── models.py           # PolySelectJob, PolyResult, RunOutcome
+├── runner.py           # async subprocess orchestration
+├── parser.py           # pure stdout → PolyResult extraction
+├── storage.py          # SQLite persistence
+├── strategies/         # pluggable exploration (grid, random)
+└── cli.py              # entry point — wires everything together
+```
+
+## Documentation
+
+| Document | Contents |
+|----------|----------|
+| [Setup](doc/setup.md) | System packages, CADO-NFS build, Python env, configuration |
+| [Architecture](doc/architecture.md) | Layers, data flow, design invariants, strategies, parser |
+| [CLI Reference](doc/cli-reference.md) | All `run` / `best` flags with examples |
+| [Configuration](doc/configuration.md) | Environment variables, scratch management |
+| [Development](doc/development.md) | Testing, linting, adding strategies/parser fields |
+| [Design](doc/design.md) | Rationale for key decisions |
 
 ## Requirements
 
-- Linux (developed/verified on WSL2 Ubuntu 26.04, 16 cores, 15 GiB RAM).
-- Python ≥ 3.11.
-- A built CADO-NFS (see Phase 1) providing `polyselect` and the stage-2
-  root-optimization tool.
-- Runtime Python deps: `pydantic`, `pydantic-settings` (`sqlite3` is stdlib).
+- Linux (developed on WSL2 Ubuntu 26.04, 16 cores, 15 GiB RAM)
+- Python >= 3.11
+- CADO-NFS (pinned at `69ced0b19`)
 
-## Setup
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e '.[dev]'      # runtime + pytest / pytest-asyncio
-
-cp .env.example .env         # then edit paths for your machine
-```
-
-Configuration is entirely environment-driven (via `.env` or real env vars):
-
-| Variable | Meaning | Default |
-|----------|---------|---------|
-| `CADO_BIN_DIR` | Directory holding the built CADO-NFS binaries. | `/home/gaultier/opt/cado-nfs/build/DESKTOP-95F6297/polyselect` |
-| `DB_PATH` | SQLite database file. | `/home/gaultier/rsa-42/rsa42.db` |
-| `WORK_DIR` | Root of per-run scratch space (never `/tmp`). | `/home/gaultier/rsa-42/tmp` |
-| `DEFAULT_TIMEOUT_S` | Per-stage wall-clock timeout (seconds). | `600` |
-
-## Usage
-
-Drive a strategy through the pipeline:
-
-```bash
-rsa42 run -n <decimal N> --degree 6 -P 2000 \
-    --admin 0 --admax 100000 --window 10000 \
-    --strategy grid --budget 8 --concurrency 4 --threads 2
-```
-
-Key `run` options:
-
-- `--strategy {grid,random}` — exploration strategy (default `grid`).
-- `-P` / `--p` — prime bound `-P` for `g(x)`'s degree-1 coeff (required by `polyselect`).
-- `--budget` — max jobs to execute (bounds unbounded strategies like `random`).
-- `--concurrency` — max jobs running simultaneously.
-- `--seed` — PRNG seed for the `random` strategy (reproducibility).
-- `--stage2-mode {standalone,flag,python}` — how stage-2 root-opt is invoked
-  (resolved in Phase 1; see below).
-
-Query the best polynomials found so far (across all runs):
-
-```bash
-rsa42 best --limit 10
-```
+Runtime dependencies: `pydantic`, `pydantic-settings`. Dev dependencies: `pytest`, `pytest-asyncio`, `ruff`, `mypy`.
 
 ## Testing
 
 ```bash
-pytest
+pytest                    # 23 pass, 6 skip (POSIX-only runner tests)
+ruff check src/ tests/    # lint
+mypy src/rsa42/           # types
 ```
 
-Parser unit tests live under `tests/`. They exercise the parser against real
-output captured from the pinned build `69ced0b19` (fixtures under
-`tests/fixtures/`).
+Parser tests run against real captured output from the pinned CADO-NFS build
+(fixtures under `tests/fixtures/`).
 
-## Phase 1 validation (complete)
+## Reproducibility
 
-Two pieces of the harness were provisional until CADO-NFS was built and its real
-output captured. Both are now resolved against the pinned build `69ced0b19`:
+CADO-NFS `master` moves frequently and `polyselect` output formats can change
+between commits. This project pins a specific ref (`69ced0b19`) so that:
 
-1. **`parser.py` regexes** were derived from and validated against real captured
-   output (fixtures under `tests/fixtures/polyselect_size.txt` stage-1 and
-   `polyselect_root.txt` stage-2). The unit tests in `tests/test_parser.py` lock
-   these in.
-2. **Stage-2 invocation** is classified as the standalone `polyselect_ropt`
-   binary (`--stage2-mode standalone`, the default). Only
-   `PolyselectRunner._stage2_argv` needs to change if a future ref alters it.
+- Parser regexes remain valid indefinitely.
+- Fixtures are reproducible from real output.
+- A fresh clone builds the exact same CADO-NFS.
 
-### Reproducibility — CADO-NFS ref pinning
-
-CADO-NFS `master` moves frequently and `polyselect` log formats / CLI flags can
-change between commits, which would silently break the parser regexes. Phase 1
-therefore pins a specific tag or commit immediately after cloning and records the
-exact ref (tag + resolved commit hash) here and in the build script. The parser
-fixtures are valid only for the pinned ref; bumping it requires re-capturing
-output and re-validating the regexes.
-
-- **Pinned CADO-NFS ref:** `69ced0b19`
-- **Resolved commit hash:** `69ced0b19` (revision echoed in every capture's first line)
-- **Stage-2 form found:** standalone C++ `polyselect_ropt` binary, invoked as
-  `polyselect_ropt -inputpolys <stage1_stdout>` (stage-1 raw stdout is accepted
-  directly as the input-polynomial file). Wired as `--stage2-mode standalone`
-  (the default) in `runner.Stage2Mode`.
+The pinned ref is recorded in the fixtures' first line and in the build instructions. Bumping the ref requires re-capturing fixtures and re-validating regexes.
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](LICENSE)

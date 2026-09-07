@@ -1,0 +1,61 @@
+# Design Decisions
+
+## Why GNFS polynomial selection?
+
+The General Number Field Sieve is the fastest known algorithm for factoring
+integers larger than ~100 digits. Its efficiency depends critically on the
+quality of the algebraic polynomial pair `(f, g)`. Finding a good polynomial is
+an expensive search over a high-dimensional coefficient space — CADO-NFS
+provides the tools, but orchestrating them at scale requires automation.
+
+## Why CADO-NFS?
+
+CADO-NFS is the reference open-source GNFS implementation. Its `polyselect` and
+`polyselect_ropt` binaries handle the two-stage polynomial selection pipeline.
+This harness does not reimplement any of the sieving or root-optimization logic;
+it wraps CADO-NFS with orchestration, persistence, and exploration strategies.
+
+## Why async Python?
+
+Polyselect jobs are independent and I/O-bound (subprocess spawn + wait). An
+async event loop with a bounded worker pool gives natural concurrency control
+without thread management overhead. `asyncio.Semaphore` enforces the
+`--concurrency` limit; `asyncio.Queue` feeds jobs to workers.
+
+## Why SQLite?
+
+- Zero infrastructure: no server, no config file, a single `.db` file.
+- Stdlib `sqlite3` — no extra dependency.
+- Adequate for the write pattern: one row per job, one row per parsed polynomial.
+- `best_results()` is a single indexed query (`ORDER BY murphy_e DESC`).
+
+Big integers (`N`, `Y0`, `Y1`, coefficients) are stored as `TEXT` to avoid
+SQLite's 64-bit integer ceiling. Python handles the conversion transparently.
+
+## Why decouple parsing from execution?
+
+CADO-NFS output formats change between versions. By isolating all regex logic in
+`parser.py` and making it a pure text→model function:
+
+- Parser tests run against fixtures without spawning any process.
+- A CADO-NFS version bump only touches `parser.py` and the fixture files.
+- The runner never needs to know what "Murphy's E" means.
+
+## Why pin CADO-NFS?
+
+Tracking `master` is a silent breakage risk: log formats, flag names, and the
+stage-2 artifact form can all change between commits. A pinned ref means:
+
+- Parser regexes are valid indefinitely.
+- Fixtures are reproducible.
+- A fresh clone months from now builds the same CADO-NFS.
+
+The tradeoff is a manual step when upgrading, but that step is explicit and
+auditable.
+
+## Stage-2 form
+
+Phase 1 resolved stage-2 as a standalone `polyselect_ropt` binary invoked with
+`-inputpolys <file>`. The `Stage2Mode` enum retains `FLAG` and `PYTHON`
+alternatives so a future CADO-NFS change only touches one method
+(`_stage2_argv`), not the entire pipeline.

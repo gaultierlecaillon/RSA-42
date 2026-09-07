@@ -24,7 +24,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 from collections.abc import Iterator
-from typing import Optional
 
 from .config import Settings, get_settings
 from .models import JobStatus, PolySelectJob, RunOutcome
@@ -89,30 +88,62 @@ async def _drive(
         The list of terminal :class:`RunOutcome` objects, in completion order.
     """
     proposals: Iterator[PolySelectJob] = strategy.propose()
-    semaphore = asyncio.Semaphore(concurrency)
+    queue: asyncio.Queue[PolySelectJob | None] = asyncio.Queue()
+    slots = asyncio.Semaphore(concurrency)
     outcomes: list[RunOutcome] = []
-
-    async def _one(job: PolySelectJob) -> RunOutcome:
-        async with semaphore:
-            outcome = await runner.run_job(job)
-        return outcome
-
-    # Seed the pool with up to `budget` jobs, respecting a finite strategy.
-    pending: set[asyncio.Task[RunOutcome]] = set()
     launched = 0
-    for job in proposals:
-        if launched >= budget:
-            break
-        storage.save_job(job, status=JobStatus.RUNNING)
-        pending.add(asyncio.create_task(_one(job)))
-        launched += 1
 
-    for task in asyncio.as_completed(pending):
-        outcome = await task
-        storage.save_outcome(outcome)
-        strategy.observe(outcome)
-        outcomes.append(outcome)
-        _report_outcome(outcome)
+    async def _worker() -> None:
+        """Run one job at a time; exits when it sees the ``None`` sentinel."""
+        while True:
+            item = await queue.get()
+            if item is None:
+                queue.task_done()
+                return
+            try:
+                outcome = await runner.run_job(item)
+            except Exception as exc:  # noqa: BLE001 — worker loop must survive
+                outcome = RunOutcome(
+                    job_id=item.job_id,
+                    status=JobStatus.FAILED,
+                    error=f"{type(exc).__name__}: {exc}",
+                )
+            storage.save_outcome(outcome)
+            strategy.observe(outcome)
+            outcomes.append(outcome)
+            _report_outcome(outcome)
+            queue.task_done()
+            slots.release()
+
+    async def _producer() -> None:
+        """Feed the queue from the strategy at most ``budget`` times total.
+
+        A slot is acquired *before* the next proposal is pulled, so at most
+        ``concurrency`` jobs are outstanding at once and unbounded strategies
+        are pulled lazily. Because a worker releases its slot only after calling
+        :meth:`Strategy.observe`, every proposal after the initial burst happens
+        *after* at least one completed outcome has been observed — adaptive
+        strategies can steer the remaining budget.
+        """
+        nonlocal launched
+        while launched < budget:
+            await slots.acquire()
+            try:
+                job = next(proposals)
+            except StopIteration:
+                slots.release()
+                return
+            storage.save_job(job, status=JobStatus.RUNNING)
+            await queue.put(job)
+            launched += 1
+
+    workers = [asyncio.create_task(_worker()) for _ in range(concurrency)]
+    await _producer()
+    # Drain the in-flight jobs, then stop every worker via a sentinel each.
+    await queue.join()
+    for _ in workers:
+        await queue.put(None)
+    await asyncio.gather(*workers)
 
     return outcomes
 
@@ -161,10 +192,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
     completed = sum(1 for o in outcomes if o.status is JobStatus.COMPLETED)
     scored = [o.best for o in outcomes if o.best is not None]
-    print(
-        f"\nDone: {completed}/{len(outcomes)} completed, "
-        f"{len(scored)} scored polynomials."
-    )
+    print(f"\nDone: {completed}/{len(outcomes)} completed, {len(scored)} scored polynomials.")
     best = max(
         (b for b in scored if b.murphy_e is not None),
         key=lambda b: b.murphy_e,  # type: ignore[arg-type,return-value]
@@ -194,8 +222,7 @@ def _cmd_best(args: argparse.Namespace) -> int:
         me = f"{r.murphy_e:.6e}" if r.murphy_e is not None else "n/a"
         alpha = f"{r.alpha:.3f}" if r.alpha is not None else "n/a"
         print(
-            f"  {rank:>2}. MurphyE={me}  alpha={alpha}  "
-            f"stage={r.stage or '?'}  job={r.job_id[:8]}"
+            f"  {rank:>2}. MurphyE={me}  alpha={alpha}  stage={r.stage or '?'}  job={r.job_id[:8]}"
         )
     return 0
 
@@ -205,8 +232,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="rsa42",
         description=(
-            "Async harness orchestrating CADO-NFS polynomial selection for "
-            "GNFS on RSA-sized N."
+            "Async harness orchestrating CADO-NFS polynomial selection for GNFS on RSA-sized N."
         ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
@@ -233,9 +259,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="exploration strategy (default: grid)",
     )
     run.add_argument("--budget", type=int, default=8, help="max jobs to run")
-    run.add_argument(
-        "--concurrency", type=int, default=4, help="max simultaneous jobs"
-    )
+    run.add_argument("--concurrency", type=int, default=4, help="max simultaneous jobs")
     run.add_argument("--threads", type=int, default=None, help="threads per job (-t)")
     run.add_argument("--seed", type=int, default=None, help="PRNG seed (random strategy)")
     run.add_argument(
@@ -254,7 +278,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     """CLI entry point.
 
     Args:

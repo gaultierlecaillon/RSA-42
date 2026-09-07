@@ -48,7 +48,6 @@ Only **uncommented** ``n:`` blocks are genuine results. Everything a leading
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 from .models import PolyResult
 
@@ -80,7 +79,7 @@ _RE_E = re.compile(r"(?<![A-Za-z_])E\s+" + _FLOAT)
 _RE_MURPHY = re.compile(r"MurphyE\s*(?:\([^)]*\))?\s*[=:]?\s*" + _FLOAT)
 
 
-def _to_float(value: Optional[str]) -> Optional[float]:
+def _to_float(value: str | None) -> float | None:
     """Convert a matched numeric string to float, or ``None`` if absent."""
     if value is None:
         return None
@@ -144,7 +143,7 @@ def _split_blocks(text: str) -> list[str]:
     return blocks
 
 
-def _parse_block(block: str, job_id: str, stage: Optional[str]) -> Optional[PolyResult]:
+def _parse_block(block: str, job_id: str, stage: str | None) -> PolyResult | None:
     """Parse a single block into a :class:`PolyResult`.
 
     Args:
@@ -198,7 +197,7 @@ def _parse_block(block: str, job_id: str, stage: Optional[str]) -> Optional[Poly
 def parse_output(
     text: str,
     job_id: str,
-    stage: Optional[str] = None,
+    stage: str | None = None,
 ) -> list[PolyResult]:
     """Parse raw CADO-NFS stage output into structured results.
 
@@ -220,7 +219,7 @@ def parse_output(
     return results
 
 
-def best_result(results: list[PolyResult]) -> Optional[PolyResult]:
+def best_result(results: list[PolyResult]) -> PolyResult | None:
     """Return the result with the highest Murphy's E, or ``None`` if unscored.
 
     Args:
@@ -233,4 +232,4 @@ def best_result(results: list[PolyResult]) -> Optional[PolyResult]:
     scored = [r for r in results if r.murphy_e is not None]
     if not scored:
         return None
-    return max(scored, key=lambda r: r.murphy_e)  # type: ignore[arg-type]
+    return max(scored, key=lambda r: r.murphy_e if r.murphy_e is not None else 0.0)

@@ -22,7 +22,6 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
-from typing import Optional
 
 from .config import Settings, get_settings
 from .models import JobStatus, PolyResult, PolySelectJob, RunOutcome
@@ -80,7 +79,7 @@ class Storage:
             instance is loaded from the environment. Only ``db_path`` is used.
     """
 
-    def __init__(self, settings: Optional[Settings] = None) -> None:
+    def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
         self.db_path: Path = self.settings.db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)

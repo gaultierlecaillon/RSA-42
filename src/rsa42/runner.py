@@ -26,18 +26,18 @@ artifact only touches :meth:`PolyselectRunner._stage2_argv`.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import shutil
 import time
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import Optional
 
 from .config import Settings, get_settings
-from .models import JobStatus, PolyResult, PolySelectJob, RunOutcome
+from .models import JobStatus, PolySelectJob, RunOutcome
 from .parser import parse_output
 
 
-class Stage2Mode(str, Enum):
+class Stage2Mode(StrEnum):
     """How stage-2 root optimization is invoked.
 
     The concrete value is determined by the Phase 1 build inspection; the runner
@@ -63,7 +63,7 @@ class PolyselectRunner:
 
     def __init__(
         self,
-        settings: Optional[Settings] = None,
+        settings: Settings | None = None,
         *,
         stage1_bin: str = "polyselect",
         stage2_mode: Stage2Mode = Stage2Mode.STANDALONE,
@@ -90,14 +90,19 @@ class PolyselectRunner:
         binary = self.settings.cado_bin_dir / self.stage1_bin
         argv = [
             str(binary),
-            "-n", job.n,
-            "-degree", str(job.degree),
+            "-n",
+            job.n,
+            "-degree",
+            str(job.degree),
             # -P is a REQUIRED polyselect parameter (confirmed in Phase 1): the
             # degree-1 coeff of g(x) has two prime factors in [P, 2P]. A run
             # fails without it.
-            "-P", str(job.p),
-            "-admin", str(job.admin),
-            "-admax", str(job.admax),
+            "-P",
+            str(job.p),
+            "-admin",
+            str(job.admin),
+            "-admax",
+            str(job.admax),
         ]
         if job.incr is not None:
             argv += ["-incr", str(job.incr)]
@@ -146,7 +151,7 @@ class PolyselectRunner:
         argv: list[str],
         scratch: Path,
         timeout_s: float,
-    ) -> tuple[Optional[int], str, str, bool]:
+    ) -> tuple[int | None, str, str, bool]:
         """Spawn a subprocess, capture output, enforce timeout, kill on expiry.
 
         Args:
@@ -168,16 +173,12 @@ class PolyselectRunner:
             env={**_os_environ(), **env},
         )
         try:
-            stdout_b, stderr_b = await asyncio.wait_for(
-                proc.communicate(), timeout=timeout_s
-            )
-        except asyncio.TimeoutError:
+            stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
+        except TimeoutError:
             proc.kill()
             # Reap the killed process so we don't leak a zombie / pending task.
-            try:
+            with contextlib.suppress(Exception):
                 await proc.communicate()
-            except Exception:
-                pass
             return None, "", "", True
         return (
             proc.returncode,
@@ -210,9 +211,7 @@ class PolyselectRunner:
 
             # --- Stage 1: size optimization ---
             argv1 = self._stage1_argv(job, scratch)
-            rc1, out1, err1, timed_out = await self._run_subprocess(
-                argv1, scratch, timeout_s
-            )
+            rc1, out1, err1, timed_out = await self._run_subprocess(argv1, scratch, timeout_s)
             duration = time.monotonic() - start
             if timed_out:
                 return RunOutcome(
@@ -242,9 +241,7 @@ class PolyselectRunner:
             poly_file.write_text(out1, encoding="utf-8")
             argv2 = self._stage2_argv(job, poly_file, scratch)
             remaining = max(1.0, timeout_s - (time.monotonic() - start))
-            rc2, out2, err2, timed_out2 = await self._run_subprocess(
-                argv2, scratch, remaining
-            )
+            rc2, out2, err2, timed_out2 = await self._run_subprocess(argv2, scratch, remaining)
             duration = time.monotonic() - start
             if timed_out2:
                 return RunOutcome(

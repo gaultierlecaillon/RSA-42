@@ -72,7 +72,7 @@ Configuration is entirely environment-driven (via `.env` or real env vars):
 
 | Variable | Meaning | Default |
 |----------|---------|---------|
-| `CADO_BIN_DIR` | Directory holding the built CADO-NFS binaries. | `/home/gaultier/opt/cado-nfs/build/bin` |
+| `CADO_BIN_DIR` | Directory holding the built CADO-NFS binaries. | `/home/gaultier/opt/cado-nfs/build/DESKTOP-95F6297/polyselect` |
 | `DB_PATH` | SQLite database file. | `/home/gaultier/rsa-42/rsa42.db` |
 | `WORK_DIR` | Root of per-run scratch space (never `/tmp`). | `/home/gaultier/rsa-42/tmp` |
 | `DEFAULT_TIMEOUT_S` | Per-stage wall-clock timeout (seconds). | `600` |

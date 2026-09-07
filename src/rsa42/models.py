@@ -8,19 +8,18 @@ beyond validation so that each layer stays decoupled.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from enum import Enum
-from typing import Optional
+from datetime import UTC, datetime
+from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
 
 def _utcnow() -> datetime:
     """Return a timezone-aware UTC timestamp."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
-class JobStatus(str, Enum):
+class JobStatus(StrEnum):
     """Lifecycle status of a polynomial-selection job."""
 
     PENDING = "pending"
@@ -66,12 +65,12 @@ class PolySelectJob(BaseModel):
     p: int = Field(ge=1)
     admin: int = Field(ge=0)
     admax: int = Field(ge=0)
-    incr: Optional[int] = None
-    nq: Optional[int] = None
-    ropteffort: Optional[int] = None
-    threads: Optional[int] = None
-    timeout_s: Optional[float] = None
-    strategy: Optional[str] = None
+    incr: int | None = None
+    nq: int | None = None
+    ropteffort: int | None = None
+    threads: int | None = None
+    timeout_s: float | None = None
+    strategy: str | None = None
     extra_args: dict[str, str] = Field(default_factory=dict)
 
 
@@ -104,16 +103,16 @@ class PolyResult(BaseModel):
     job_id: str
     n: str
     coeffs: list[int] = Field(default_factory=list)
-    y0: Optional[int] = None
-    y1: Optional[int] = None
-    skew: Optional[float] = None
-    lognorm: Optional[float] = None
-    alpha: Optional[float] = None
-    exp_e: Optional[float] = None
-    e: Optional[float] = None
-    murphy_e: Optional[float] = None
-    stage: Optional[str] = None
-    raw: Optional[str] = None
+    y0: int | None = None
+    y1: int | None = None
+    skew: float | None = None
+    lognorm: float | None = None
+    alpha: float | None = None
+    exp_e: float | None = None
+    e: float | None = None
+    murphy_e: float | None = None
+    stage: str | None = None
+    raw: str | None = None
     created_at: datetime = Field(default_factory=_utcnow)
 
 
@@ -137,17 +136,17 @@ class RunOutcome(BaseModel):
 
     job_id: str
     status: JobStatus
-    returncode: Optional[int] = None
-    duration_s: Optional[float] = None
+    returncode: int | None = None
+    duration_s: float | None = None
     results: list[PolyResult] = Field(default_factory=list)
-    stdout: Optional[str] = None
-    stderr: Optional[str] = None
-    error: Optional[str] = None
+    stdout: str | None = None
+    stderr: str | None = None
+    error: str | None = None
 
     @property
-    def best(self) -> Optional[PolyResult]:
+    def best(self) -> PolyResult | None:
         """Return the parsed result with the highest Murphy's E, if any."""
         scored = [r for r in self.results if r.murphy_e is not None]
         if not scored:
             return None
-        return max(scored, key=lambda r: r.murphy_e)  # type: ignore[arg-type]
+        return max(scored, key=lambda r: r.murphy_e if r.murphy_e is not None else 0.0)

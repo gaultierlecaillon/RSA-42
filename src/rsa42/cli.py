@@ -55,6 +55,7 @@ def _build_strategy(args: argparse.Namespace) -> Strategy:
         "admax": args.admax,
         "window": args.window,
         "threads": args.threads,
+        "ropteffort": args.ropteffort,
     }
     # The random strategy accepts an optional seed for reproducibility.
     if args.strategy == "random":
@@ -261,6 +262,12 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--budget", type=int, default=8, help="max jobs to run")
     run.add_argument("--concurrency", type=int, default=4, help="max simultaneous jobs")
     run.add_argument("--threads", type=int, default=None, help="threads per job (-t)")
+    run.add_argument(
+        "--ropteffort",
+        type=int,
+        default=None,
+        help="stage-2 root-sieve effort (-ropteffort); higher = more thorough root-opt",
+    )
     run.add_argument("--seed", type=int, default=None, help="PRNG seed (random strategy)")
     run.add_argument(
         "--stage2-mode",

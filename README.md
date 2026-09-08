@@ -24,7 +24,7 @@ cp .env.example .env   # edit CADO_BIN_DIR to match your build
 rsa42 run \
     -n 353493749731236273014678071260920590602836471602131 \
     --degree 6 -P 2000 \
-    --admin 0 --admax 100000 \
+    --admin 0 --admax 100000 --window 12500 \
     --strategy grid --budget 8 --concurrency 4
 
 # 5. Query results

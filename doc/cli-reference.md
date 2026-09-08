@@ -8,7 +8,7 @@ subcommands: `run` and `best`.
 Drive a strategy through the two-stage polyselect pipeline.
 
 ```
-rsa42 run -n <N> --degree <d> -P <P> --admin <lo> --admax <hi> [options]
+rsa42 run -n <N> --degree <d> -P <P> --admin <lo> --admax <hi> --window <w> [options]
 ```
 
 ### Required arguments
@@ -20,6 +20,7 @@ rsa42 run -n <N> --degree <d> -P <P> --admin <lo> --admax <hi> [options]
 | `-P` / `--p` | Prime bound for the degree-1 coeff of `g(x)`. The leading coeff of `g` has two prime factors in `[P, 2P]`. Required by `polyselect`. |
 | `--admin` | Lower bound of the leading-coefficient search range. |
 | `--admax` | Upper bound (exclusive) of the search range. |
+| `--window` | Per-job coefficient window width. The strategy tiles/samples `[admin, admax)` in windows of this width. |
 
 ### Optional arguments
 
@@ -29,6 +30,7 @@ rsa42 run -n <N> --degree <d> -P <P> --admin <lo> --admax <hi> [options]
 | `--budget` | `8` | Max jobs to execute. Bounds unbounded strategies like `random`. |
 | `--concurrency` | `4` | Max jobs running simultaneously. |
 | `--threads` | (none) | Worker threads per polyselect invocation (`-t`). |
+| `--ropteffort` | (none) | Stage-2 root-sieve effort (`-ropteffort`); higher = more thorough root-opt. |
 | `--seed` | (none) | PRNG seed for the `random` strategy (reproducibility). |
 | `--stage2-mode` | `standalone` | How stage-2 root-opt is invoked: `standalone`, `flag`, or `python`. |
 
@@ -40,7 +42,7 @@ Grid sweep with 4-way parallelism:
 rsa42 run \
     -n 353493749731236273014678071260920590602836471602131 \
     --degree 6 -P 2000 \
-    --admin 0 --admax 100000 \
+    --admin 0 --admax 100000 --window 12500 \
     --strategy grid --budget 8 --concurrency 4
 ```
 
@@ -50,7 +52,7 @@ Random search with a fixed seed:
 rsa42 run \
     -n 353493749731236273014678071260920590602836471602131 \
     --degree 4 -P 2000 \
-    --admin 0 --admax 200000 \
+    --admin 0 --admax 200000 --window 25000 \
     --strategy random --budget 20 --concurrency 8 --seed 42
 ```
 

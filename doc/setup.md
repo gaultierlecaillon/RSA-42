@@ -17,9 +17,13 @@ sudo apt update && sudo apt install -y build-essential cmake \
 ```bash
 git clone https://gitlab.inria.fr/cado-nfs/cado-nfs.git ~/opt/cado-nfs
 cd ~/opt/cado-nfs
-git checkout 69ced0b19          # pinned ref — do NOT track master
 make -j$(nproc)                  # ~10-20 min on 16 cores
 ```
+
+No specific CADO-NFS ref is required: builds across a wide range of commits emit
+a compatible `polyselect` output format. If a future build ever changes the
+scoring-metric log lines, the parser tests under `tests/fixtures/` will flag it
+and the harness warns at runtime (see [Design](design.md)).
 
 After the build, the binaries live under `build/<hostname>/polyselect/`:
 
@@ -46,14 +50,19 @@ pip install -e '.[dev]'
 cp .env.example .env
 ```
 
-Edit `.env` to point at your CADO-NFS build and preferred paths:
+Edit `.env` to point at your CADO-NFS build. Only `CADO_BIN_DIR` is required;
+the rest have sensible defaults:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `CADO_BIN_DIR` | Directory containing `polyselect` and `polyselect_ropt`. | `~/opt/cado-nfs/build/<hostname>/polyselect` |
-| `DB_PATH` | SQLite database file for persisted results. | `~/rsa-42/rsa42.db` |
-| `WORK_DIR` | Per-run scratch directory (never `/tmp`). | `~/rsa-42/tmp` |
+| `CADO_BIN_DIR` | Directory containing `polyselect` and `polyselect_ropt`. | **(required — no default)** |
+| `DB_PATH` | SQLite database file for persisted results. | `~/.local/share/rsa42/rsa42.db` |
+| `WORK_DIR` | Per-run scratch directory (never `/tmp`). | `~/.local/share/rsa42/tmp` |
 | `DEFAULT_TIMEOUT_S` | Per-stage wall-clock timeout in seconds. | `600` |
+
+`CADO_BIN_DIR` has no default because CADO-NFS builds are host-specific. If it is
+unset or wrong, `rsa42 run` fails fast with an actionable message rather than
+letting every job die on an opaque subprocess error.
 
 ## Verify
 

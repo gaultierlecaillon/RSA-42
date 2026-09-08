@@ -25,7 +25,7 @@ import argparse
 import asyncio
 from collections.abc import Iterator
 
-from .config import Settings, get_settings
+from .config import ConfigError, Settings, get_settings
 from .models import JobStatus, PolySelectJob, RunOutcome
 from .runner import PolyselectRunner, Stage2Mode
 from .storage import Storage
@@ -162,6 +162,27 @@ def _report_outcome(outcome: RunOutcome) -> None:
     print(f"[{outcome.status.value:>9}] {outcome.job_id[:8]} ({dur})  {detail}")
 
 
+def _required_binaries(stage2_mode: Stage2Mode) -> tuple[str, ...]:
+    """Return the CADO-NFS binaries that must exist for a given stage-2 mode.
+
+    Stage 1 always needs ``polyselect``. Stage 2 needs a separate
+    ``polyselect_ropt`` binary only in :attr:`Stage2Mode.STANDALONE`; the
+    :attr:`Stage2Mode.FLAG` form re-invokes ``polyselect`` and the
+    :attr:`Stage2Mode.PYTHON` form shells out to an interpreter, so neither adds
+    a binary the preflight can meaningfully check for here.
+
+    Args:
+        stage2_mode: How stage-2 root optimization is invoked.
+
+    Returns:
+        The basenames that :meth:`Settings.preflight` must find in
+        ``cado_bin_dir``.
+    """
+    if stage2_mode is Stage2Mode.STANDALONE:
+        return ("polyselect", "polyselect_ropt")
+    return ("polyselect",)
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     """Handle the ``run`` subcommand.
 
@@ -172,13 +193,20 @@ def _cmd_run(args: argparse.Namespace) -> int:
         Process exit code (0 on success).
     """
     settings: Settings = get_settings()
+    stage2_mode = Stage2Mode(args.stage2_mode)
+
+    # Fail fast on a misconfigured environment: a single, actionable message up
+    # front beats every job failing opaquely with a subprocess FileNotFoundError.
+    try:
+        settings.preflight(stage_binaries=_required_binaries(stage2_mode))
+    except ConfigError as exc:
+        print(f"error: {exc}")
+        return 2
+
     settings.ensure_dirs()
 
     strategy = _build_strategy(args)
-    runner = PolyselectRunner(
-        settings,
-        stage2_mode=Stage2Mode(args.stage2_mode),
-    )
+    runner = PolyselectRunner(settings, stage2_mode=stage2_mode)
     storage = Storage(settings)
 
     outcomes = asyncio.run(

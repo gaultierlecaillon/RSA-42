@@ -1,14 +1,14 @@
 """Unit tests for :mod:`rsa42.parser`.
 
-These tests exercise the pure extraction layer against fixtures seeded from
-CADO-NFS's documented polynomial output format. Per PLAN.md Phase 1 the fixtures
-(and therefore these expected values) must be re-derived from REAL captured
-output of the pinned CADO-NFS build; until then they lock in the *shape* of the
-parse so a format change surfaces as a failing test rather than silent data loss.
+These tests exercise the pure extraction layer against fixtures captured from
+real CADO-NFS output. They lock in the *shape* of the parse so a format change
+surfaces as a failing test (or the runtime drift warning) rather than silent
+data loss.
 """
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -86,6 +86,37 @@ def test_block_without_coeffs_is_skipped() -> None:
     """An ``n:`` line with no coefficients is not a polynomial."""
     text = "n: 12345\nskew: 10.0\n# lognorm 1.0, alpha 0.0, E 1.0\n"
     assert parse_output(text, job_id="j") == []
+
+
+def test_block_with_coeffs_but_no_metrics_warns(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A polynomial with coefficients but zero scoring metrics warns loudly.
+
+    This is the version-agnostic safety net for CADO-NFS metric-line drift: the
+    ``.poly`` fields (coefficients) still parse, but every scoring metric comes
+    back ``None``. The result is still returned, but a warning is emitted so the
+    silent-failure case is visible.
+    """
+    text = "n: 12345\nY0: 1\nY1: 2\nc0: 7\nc1: 3\n"
+    with caplog.at_level(logging.WARNING, logger="rsa42.parser"):
+        results = parse_output(text, job_id="drift", stage="root")
+    assert len(results) == 1
+    assert results[0].murphy_e is None
+    assert any("scoring metrics" in rec.getMessage() for rec in caplog.records)
+
+
+def test_block_with_metrics_does_not_warn(caplog: pytest.LogCaptureFixture) -> None:
+    """A normal scored block does not trigger the drift warning."""
+    text = (
+        "n: 12345\nY0: 1\nY1: 2\nc0: 7\nc1: 3\nskew: 2.0\n"
+        "# side 1 lognorm 3.0, E 2.0, alpha -1.0 (proj 0.0), 2 real roots\n"
+        "# side 1 MurphyE(Bf=1.000e+07,Bg=5.000e+06,area=1.000e+16)=5.0e-06\n"
+    )
+    with caplog.at_level(logging.WARNING, logger="rsa42.parser"):
+        results = parse_output(text, job_id="ok", stage="root")
+    assert results[0].murphy_e == pytest.approx(5.0e-06)
+    assert not any("scoring metrics" in rec.getMessage() for rec in caplog.records)
 
 
 def test_best_result_picks_highest_murphy_e() -> None:

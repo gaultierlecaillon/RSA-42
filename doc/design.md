@@ -34,24 +34,39 @@ SQLite's 64-bit integer ceiling. Python handles the conversion transparently.
 
 ## Why decouple parsing from execution?
 
-CADO-NFS output formats change between versions. By isolating all regex logic in
-`parser.py` and making it a pure text→model function:
+By isolating all regex logic in `parser.py` and making it a pure text→model
+function:
 
 - Parser tests run against fixtures without spawning any process.
-- A CADO-NFS version bump only touches `parser.py` and the fixture files.
+- A CADO-NFS output-format change only touches `parser.py` and the fixtures.
 - The runner never needs to know what "Murphy's E" means.
 
-## Why pin CADO-NFS?
+## Why not pin CADO-NFS?
 
-Tracking `master` is a silent breakage risk: log formats, flag names, and the
-stage-2 artifact form can all change between commits. A pinned ref means:
+An earlier iteration pinned a specific CADO-NFS ref out of a fear that any commit
+could break the parser. In practice the fragility is far narrower than that, and
+pinning imposed a real cost on anyone cloning the project (build a specific old
+commit, or nothing runs).
 
-- Parser regexes are valid indefinitely.
-- Fixtures are reproducible.
-- A fresh clone months from now builds the same CADO-NFS.
+The output splits into two categories with very different stability:
 
-The tradeoff is a manual step when upgrading, but that step is explicit and
-auditable.
+- **`.poly` interchange fields** (`n:`, `Y0:`, `Y1:`, `c0..cN:`, `skew:`) are the
+  on-disk polynomial format the whole CADO-NFS pipeline reads and writes.
+  Changing them is a breaking change for all of CADO-NFS, so they are effectively
+  frozen. The regexes matching them are safe across a wide commit range.
+- **Scoring-metric comment lines** (`MurphyE`, `alpha`, `E`, `lognorm`, `exp_E`)
+  are human-readable logs, not a contract. These are the only realistically
+  fragile surface, and changes there tend to be additive.
+
+So instead of pinning we:
+
+- Build from current CADO-NFS, not a frozen ref.
+- Keep the fixtures as regression tests — a format change surfaces as a failing
+  parser test.
+- Emit a **runtime warning** when the parser extracts a polynomial's
+  coefficients but none of its scoring metrics. That is the exact, visible
+  symptom of a metric-line format drift, and it is version-agnostic — it catches
+  the silent-failure case without welding the tool to one commit.
 
 ## Stage-2 form
 

@@ -47,9 +47,12 @@ Only **uncommented** ``n:`` blocks are genuine results. Everything a leading
 
 from __future__ import annotations
 
+import logging
 import re
 
 from .models import PolyResult
+
+_log = logging.getLogger(__name__)
 
 # --- Field patterns (anchored; only match *uncommented* lines) --------------
 # A leading '#' can never satisfy ``^\s*<key>`` because ``\s`` excludes '#',
@@ -177,7 +180,7 @@ def _parse_block(block: str, job_id: str, stage: str | None) -> PolyResult | Non
     # embedded in the stage-1 comment ("..., skew 610.22, ...").
     skew_match = _RE_SKEW_LINE.search(block) or _RE_SKEW_COMMENT.search(block)
 
-    return PolyResult(
+    result = PolyResult(
         job_id=job_id,
         n=n_match.group(1) if n_match else "",
         coeffs=coeffs,
@@ -192,6 +195,33 @@ def _parse_block(block: str, job_id: str, stage: str | None) -> PolyResult | Non
         stage=stage,
         raw=block.strip(),
     )
+
+    # Robustness net (see design.md "Why not pin CADO-NFS?"): the coefficient /
+    # `.poly` fields are effectively frozen, but the scoring metrics live in
+    # human-readable comment lines that can drift across CADO-NFS versions. A
+    # drifted metric line silently yields None for every score, so a job looks
+    # like it "succeeded" while producing nothing usable. If a block has real
+    # coefficients but we extracted *none* of the comment-line metrics, that is
+    # the visible symptom of such a format change -- surface it loudly rather
+    # than dropping the data on the floor.
+    metric_values = (
+        result.lognorm,
+        result.exp_e,
+        result.alpha,
+        result.e,
+        result.murphy_e,
+    )
+    if all(value is None for value in metric_values):
+        _log.warning(
+            "parsed a polynomial (job %s, stage %s) with coefficients but no "
+            "scoring metrics (lognorm/exp_E/alpha/E/MurphyE). This usually means "
+            "the CADO-NFS metric-line output format has changed; the parser "
+            "regexes in parser.py may need updating.",
+            job_id,
+            stage or "?",
+        )
+
+    return result
 
 
 def parse_output(

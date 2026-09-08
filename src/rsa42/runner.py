@@ -87,7 +87,7 @@ class PolyselectRunner:
         Returns:
             The argv list for the stage-1 subprocess.
         """
-        binary = self.settings.cado_bin_dir / self.stage1_bin
+        binary = self.settings.resolved_bin_dir() / self.stage1_bin
         argv = [
             str(binary),
             "-n",
@@ -131,12 +131,13 @@ class PolyselectRunner:
         Returns:
             The argv list for the stage-2 subprocess.
         """
+        bin_dir = self.settings.resolved_bin_dir()
         if self.stage2_mode is Stage2Mode.FLAG:
-            argv = [str(self.settings.cado_bin_dir / self.stage1_bin), "--ropt"]
+            argv = [str(bin_dir / self.stage1_bin), "--ropt"]
         elif self.stage2_mode is Stage2Mode.PYTHON:
-            argv = ["python3", str(self.settings.cado_bin_dir / self.stage2_bin)]
+            argv = ["python3", str(bin_dir / self.stage2_bin)]
         else:  # STANDALONE
-            argv = [str(self.settings.cado_bin_dir / self.stage2_bin)]
+            argv = [str(bin_dir / self.stage2_bin)]
         argv += ["-inputpolys", str(poly_file)]
         if job.threads is not None:
             argv += ["-t", str(job.threads)]

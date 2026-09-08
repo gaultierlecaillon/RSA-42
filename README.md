@@ -12,7 +12,7 @@ sudo apt install -y build-essential cmake libgmp-dev libmpfr-dev libmpc-dev zlib
 
 # 2. Build CADO-NFS (~10-20 min on 16 cores)
 git clone https://gitlab.inria.fr/cado-nfs/cado-nfs.git ~/opt/cado-nfs
-cd ~/opt/cado-nfs && git checkout 69ced0b19 && make -j$(nproc)
+cd ~/opt/cado-nfs && make -j$(nproc)
 
 # 3. Python setup
 git clone <this-repo> && cd rsa-42
@@ -69,9 +69,9 @@ src/rsa42/
 
 ## Requirements
 
-- Linux (developed on WSL2 Ubuntu 26.04, 16 cores, 15 GiB RAM)
+- Linux (developed on WSL2 Ubuntu 26.04)
 - Python >= 3.11
-- CADO-NFS (pinned at `69ced0b19`)
+- CADO-NFS (built from source; see [Setup](doc/setup.md))
 
 Runtime dependencies: `pydantic`, `pydantic-settings`. Dev dependencies: `pytest`, `pytest-asyncio`, `ruff`, `mypy`.
 
@@ -83,19 +83,25 @@ ruff check src/ tests/    # lint
 mypy src/rsa42/           # types
 ```
 
-Parser tests run against real captured output from the pinned CADO-NFS build
-(fixtures under `tests/fixtures/`).
+Parser tests run against real captured CADO-NFS output (fixtures under
+`tests/fixtures/`).
 
-## Reproducibility
+## CADO-NFS output format
 
-CADO-NFS `master` moves frequently and `polyselect` output formats can change
-between commits. This project pins a specific ref (`69ced0b19`) so that:
+The parser reads two categories of CADO-NFS output. The `.poly` interchange
+fields (`n:`, `Y0:`, `Y1:`, `c0..cN:`, `skew:`) are the on-disk polynomial
+format the whole pipeline reads and writes — effectively frozen for
+backward-compatibility. The scoring metrics (`MurphyE`, `alpha`, `E`, `lognorm`,
+`exp_E`) live in human-readable comment lines that can drift across CADO-NFS
+versions, usually additively.
 
-- Parser regexes remain valid indefinitely.
-- Fixtures are reproducible from real output.
-- A fresh clone builds the exact same CADO-NFS.
-
-The pinned ref is recorded in the fixtures' first line and in the build instructions. Bumping the ref requires re-capturing fixtures and re-validating regexes.
+This project does **not** pin a CADO-NFS ref: builds across a wide range of
+commits are compatible. The fixtures under `tests/fixtures/` are captured from a
+representative build (the commit is recorded in each fixture's first line) and
+serve as regression tests — a format change surfaces as a failing parser test.
+As a runtime safety net, the parser warns when it extracts a polynomial's
+coefficients but none of its scoring metrics, which is the visible symptom of a
+metric-line format change.
 
 ## License
 

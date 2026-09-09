@@ -314,7 +314,9 @@ def format_polys(results: list[PolyResult]) -> str:
     return "\n\n".join(format_poly(r) for r in results) + "\n"
 
 
-def shortlist_by_exp_e(results: list[PolyResult], keep: int) -> list[PolyResult]:
+def shortlist_by_exp_e(
+    results: list[PolyResult], keep: int | float, total_candidates: int = 0
+) -> list[PolyResult]:
     """Select the best size-optimized candidates for root optimization.
 
     Mirrors CADO-NFS's ``nrkeep``: across *all* stage-1 windows, keep the
@@ -327,6 +329,12 @@ def shortlist_by_exp_e(results: list[PolyResult], keep: int) -> list[PolyResult]
         results: Candidate results from any number of jobs; entries without an
             ``exp_e`` or coefficients are ignored.
         keep: Maximum number to return. ``<= 0`` means keep all.
+              If ``total_candidates > 0`` and ``keep > 0`` and ``keep < 1``,
+              treated as a ratio: ``keep = max(1, int(total_candidates * keep))``.
+        total_candidates: Total number of size-optimized candidates available
+            across all windows. Defaults to 0; when > 0 and keep is a ratio
+            (0 < keep < 1), the ratio is applied. When 0, keep is treated as
+            an absolute count (backward-compatible).
 
     Returns:
         Up to ``keep`` results ordered from best (lowest ``exp_e``) to worst.
@@ -341,7 +349,15 @@ def shortlist_by_exp_e(results: list[PolyResult], keep: int) -> list[PolyResult]
             continue
         seen.add(key)
         chosen.append(result)
-        if keep > 0 and len(chosen) >= keep:
+        use_ratio = total_candidates > 0 and isinstance(keep, float) and 0 < keep < 1
+        limit: int
+        if use_ratio:
+            limit = max(1, int(total_candidates * keep))
+        elif keep > 0:
+            limit = int(keep)
+        else:
+            limit = 1_000_000_000  # effectively infinity for comparison purposes
+        if len(chosen) >= limit:
             break
     return chosen
 

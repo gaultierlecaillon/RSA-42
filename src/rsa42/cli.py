@@ -216,6 +216,7 @@ async def _run_pipeline(
     budget: int,
     concurrency: int,
     nrkeep: int = 32,
+    nrkeep_ratio: float | None = None,
     threads: int | None = None,
     ropteffort: float | None = None,
 ) -> tuple[list[RunOutcome], list[RunOutcome]]:
@@ -228,7 +229,10 @@ async def _run_pipeline(
         budget: Maximum number of stage-1 jobs.
         concurrency: Maximum simultaneous subprocesses in either phase.
         nrkeep: Size of the global shortlist by ``exp_E`` (``<= 0``
-            root-optimizes every candidate).
+            root-optimizes every candidate). Ignored if ``nrkeep_ratio`` is set.
+        nrkeep_ratio: If set (0 < ratio <= 1), keeps the top ``ratio`` fraction
+            of stage-1 candidates by ``exp_E`` for root optimization, overriding
+            ``nrkeep``. Defaults to ``None``, in which case ``nrkeep`` is used.
         threads: Optional thread count for the ropt batches.
         ropteffort: Optional root-sieve effort for the ropt batches.
 
@@ -246,11 +250,24 @@ async def _run_pipeline(
     )
 
     all_size = [r for o in job_outcomes for r in o.results if r.stage == "size"]
-    candidates = shortlist_by_exp_e(all_size, nrkeep)
-    print(
-        f"\nStage 1 done: {len(all_size)} size-optimized polynomials; "
-        f"root-optimizing the best {len(candidates)} by exp_E."
-    )
+    total_candidates = len(all_size)
+
+    # Apply ratio if provided; otherwise use absolute count
+    if nrkeep_ratio is not None and nrkeep_ratio > 0 and nrkeep_ratio <= 1:
+        effective_keep = max(1, int(total_candidates * nrkeep_ratio))
+        print(
+            f"\nStage 1 done: {total_candidates} size-optimized polynomials; "
+            f"root-optimizing top {effective_keep} ({nrkeep_ratio*100:.1f}%) by exp_E "
+            f"(ratio mode, nrkeep={nrkeep} ignored)."
+        )
+        candidates = shortlist_by_exp_e(all_size, effective_keep, total_candidates)
+    else:
+        print(
+            f"\nStage 1 done: {total_candidates} size-optimized polynomials; "
+            f"root-optimizing the best {nrkeep} by exp_E."
+        )
+        candidates = shortlist_by_exp_e(all_size, nrkeep, total_candidates)
+
     ropt_outcomes = await _ropt_shortlist(
         runner,
         storage,
@@ -362,6 +379,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
     storage = Storage(settings)
 
+    # Determine effective nrkeep: ratio takes precedence over count
+    if args.nrkeep_ratio is not None and args.nrkeep_ratio > 0:
+        pass  # ratio mode; effective nrkeep computed in _run_pipeline
+
     job_outcomes, ropt_outcomes = asyncio.run(
         _run_pipeline(
             strategy,
@@ -372,6 +393,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             nrkeep=args.nrkeep,
             threads=args.threads,
             ropteffort=args.ropteffort,
+            # Pass nrkeep_ratio so the pipeline can apply it after knowing total candidates
+            nrkeep_ratio=args.nrkeep_ratio,
         )
     )
 
@@ -498,6 +521,17 @@ def _build_parser() -> argparse.ArgumentParser:
             "number of stage-1 candidates (lowest exp_E across all windows) to "
             "root-optimize; <= 0 keeps all. Match CADO-NFS's tasks.polyselect.nrkeep "
             "for the digit size when comparing. (default: 32)"
+        ),
+    )
+    run.add_argument(
+        "--nrkeep-ratio",
+        type=float,
+        default=None,
+        help=(
+            "keep this ratio (0-1) of stage-1 candidates by exp_E for root "
+            "optimization. e.g. 0.2 keeps top 20% by exp_E. Mutually exclusive "
+            "with --nrkeep when both are specified; if both given, --nrkeep-ratio "
+            "takes precedence."
         ),
     )
     run.add_argument(

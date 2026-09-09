@@ -31,7 +31,7 @@ rsa42 run -n <N> --degree <d> -P <P> --admin <lo> --admax <hi> --window <w> [opt
 | `--budget` | `8` | Max stage-1 jobs to execute. Bounds unbounded strategies like `random`. |
 | `--concurrency` | `4` | Max stage-1 jobs running simultaneously, and max parallel root-optimization batches. |
 | `--threads` | (none) | Worker threads per `polyselect` / `polyselect_ropt` process (`-t`). |
-| `--nrkeep` | `32` | Number of stage-1 candidates (lowest `exp_E` across all windows) to root-optimize. `<= 0` keeps all. Match CADO-NFS's `tasks.polyselect.nrkeep` for the digit size when comparing (10 at c60, 20 at c70, 40 at c90). |
+| `--nrkeep` | `32` | Number of stage-1 candidates (lowest `exp_E` across all windows) to root-optimize. `<= 0` keeps all. Match CADO-NFS's `tasks.polyselect.nrkeep` for the digit size when comparing (10 at c60, 20 at c70, 40 at c90). Those defaults assume CADO's stock `admax`; on a larger range scale it with the candidate count, or the optimum is likely to be cut (see [baseline.md](baseline.md#shortlist-experiment-same-sweep-larger-nrkeep)). |
 | `--ropteffort` | (none) | Root-sieve effort for the shortlist (`-ropteffort`, float). CADO-NFS's parameter files use 0.1 (c60) to 0.2 (c90); the binary's own default is 5. |
 | `--incr` | (none) | Leading-coefficient increment passed to `polyselect` (`-incr`). CADO-NFS's parameter files use 60; the binary's own default is also 60. |
 | `--nq` | (none) | Number of special-q's per `ad` passed to `polyselect` (`-nq`). CADO-NFS's parameter files use 64 (c60, c70) or 256 (c90); the binary's own default is 1000. |

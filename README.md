@@ -121,7 +121,7 @@ mental model of the system, and "where to start" reading paths by goal.
 | [Configuration](doc/configuration.md) | Environment variables, scratch management |
 | [Development](doc/development.md) | Testing, linting, adding strategies/parser fields |
 | [Design](doc/design.md) | Rationale for key decisions |
-| [Baseline](doc/baseline.md) | Controlled comparison against `cado-nfs.py` at equal parameters (c60, c70) |
+| [Baseline](doc/baseline.md) | Controlled comparison against `cado-nfs.py` at equal parameters (c60/c70/c90), plus strategy and shortlist experiments |
 
 ## Requirements
 

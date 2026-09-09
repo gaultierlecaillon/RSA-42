@@ -82,7 +82,7 @@ scratch directories are managed.
 | [architecture.md](architecture.md) | See the layers, data flow, the two-stage pipeline, and the design invariants. |
 | [design.md](design.md) | Understand the rationale: why GNFS, why CADO-NFS, why async, why SQLite, why not pin CADO-NFS. |
 | [development.md](development.md) | Find the file layout, run the tests, and follow recipes for extending strategies/parser. |
-| [baseline.md](baseline.md) | See the controlled comparison against `cado-nfs.py` at equal parameters (c60/c70), the parameter mapping, and how to reproduce it. |
+| [baseline.md](baseline.md) | See the controlled comparison against `cado-nfs.py` at equal parameters (c60/c70/c90), the parameter mapping, the first strategy and shortlist experiments, and how to reproduce them. |
 
 There is also a [PLAN.md](../PLAN.md) at the repo root — the original
 implementation plan. It's historical context, not current reference material;

@@ -35,8 +35,6 @@ class Strategy(abc.ABC):
         degree: Algebraic polynomial degree used for every proposed job.
         p: Prime bound ``-P`` for the degree-1 coeff of ``g(x)`` — a required
             ``polyselect`` parameter (Phase 1), stamped onto every proposed job.
-        ropteffort: Optional stage-2 ``polyselect_ropt`` root-sieve effort,
-            passed through to every proposed job.
         threads: Optional per-job worker-thread count passed through to jobs.
     """
 
@@ -49,13 +47,11 @@ class Strategy(abc.ABC):
         degree: int,
         *,
         p: int,
-        ropteffort: int | None = None,
         threads: int | None = None,
     ) -> None:
         self.n = n
         self.degree = degree
         self.p = p
-        self.ropteffort = ropteffort
         self.threads = threads
 
     @abc.abstractmethod
@@ -98,7 +94,6 @@ class Strategy(abc.ABC):
             p=self.p,
             admin=admin,
             admax=admax,
-            ropteffort=self.ropteffort,
             threads=self.threads,
             strategy=self.name,
             **extra,  # type: ignore[arg-type]

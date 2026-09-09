@@ -5,7 +5,8 @@ subcommands: `run` and `best`.
 
 ## `rsa42 run`
 
-Drive a strategy through the two-stage polyselect pipeline.
+Drive a strategy through the two-stage polyselect pipeline: size-optimize every
+window, then root-optimize the global shortlist.
 
 ```
 rsa42 run -n <N> --degree <d> -P <P> --admin <lo> --admax <hi> --window <w> [options]
@@ -27,23 +28,25 @@ rsa42 run -n <N> --degree <d> -P <P> --admin <lo> --admax <hi> --window <w> [opt
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--strategy` | `grid` | Exploration strategy: `grid` or `random`. |
-| `--budget` | `8` | Max jobs to execute. Bounds unbounded strategies like `random`. |
-| `--concurrency` | `4` | Max jobs running simultaneously. |
-| `--threads` | (none) | Worker threads per polyselect invocation (`-t`). |
-| `--ropteffort` | (none) | Stage-2 root-sieve effort (`-ropteffort`); higher = more thorough root-opt. |
+| `--budget` | `8` | Max stage-1 jobs to execute. Bounds unbounded strategies like `random`. |
+| `--concurrency` | `4` | Max stage-1 jobs running simultaneously, and max parallel root-optimization batches. |
+| `--threads` | (none) | Worker threads per `polyselect` / `polyselect_ropt` process (`-t`). |
+| `--nrkeep` | `32` | Number of stage-1 candidates (lowest `exp_E` across all windows) to root-optimize. `<= 0` keeps all. Match CADO-NFS's `tasks.polyselect.nrkeep` for the digit size when comparing (10 at c60, 20 at c70, 40 at c90). |
+| `--ropteffort` | (none) | Root-sieve effort for the shortlist (`-ropteffort`, float). CADO-NFS's parameter files use 0.1 (c60) to 0.2 (c90); the binary's own default is 5. |
 | `--seed` | (none) | PRNG seed for the `random` strategy (reproducibility). |
 | `--stage2-mode` | `standalone` | How stage-2 root-opt is invoked: `standalone`, `flag`, or `python`. |
 
 ### Examples
 
-Grid sweep with 4-way parallelism:
+Grid sweep with 4-way parallelism, CADO-style shortlist of 16:
 
 ```bash
 rsa42 run \
     -n 353493749731236273014678071260920590602836471602131 \
-    --degree 6 -P 2000 \
+    --degree 4 -P 2000 \
     --admin 0 --admax 100000 --window 12500 \
-    --strategy grid --budget 8 --concurrency 4
+    --strategy grid --budget 8 --concurrency 4 \
+    --nrkeep 16 --ropteffort 0.2
 ```
 
 Random search with a fixed seed:
@@ -58,16 +61,29 @@ rsa42 run \
 
 ### Output
 
-Each completed job prints a one-line summary:
+Each completed stage-1 job prints a one-line summary. `exp_E` is the stage-1
+score (lower is better):
 
 ```
-[ COMPLETED] a1b2c3d4 (12.3s)  MurphyE=7.487e-06
-[  TIMEOUT] e5f6a7b8 (600.0s)  stage-1 timed out after 600s
-[   FAILED] 9a0b1c2d (0.4s)   stage-1 exited with code 1
+[completed] a1b2c3d4 (12.3s)  6 size-opt polys, best exp_E=14.43
+[  timeout] e5f6a7b8 (600.0s)  stage-1 timed out after 600s
+[   failed] 9a0b1c2d (0.4s)  stage-1 exited with code 1
 ```
 
-At the end of the run, a summary reports total completions and the best Murphy's E
-found.
+When the budget is spent, the shortlist is announced and each root-optimization
+batch prints its own line:
+
+```
+Stage 1 done: 48 size-optimized polynomials; root-optimizing the best 16 by exp_E.
+[completed] ropt-3f9a1c2b (41.0s)  8 in -> 8 out, best MurphyE=7.487e-06
+[completed] ropt-b71e0d44 (39.2s)  8 in -> 8 out, best MurphyE=7.171e-06
+
+Done: 8/8 jobs completed, 16 root-optimized polynomials scored.
+Best MurphyE this run: 7.487000e-06 (job a1b2c3d4)
+```
+
+The job id on the last line is the stage-1 window that produced the winning
+polynomial, not the root-optimization batch.
 
 ## `rsa42 best`
 

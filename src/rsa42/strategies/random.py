@@ -25,7 +25,6 @@ class RandomStrategy(Strategy):
         admax: Global upper bound (exclusive) of the search range.
         window: Width of each sampled sub-range. Clipped to ``admax`` at the top.
         seed: Optional PRNG seed for reproducible runs.
-        ropteffort: Optional stage-2 root-sieve effort per job.
         threads: Optional per-job worker-thread count.
 
     Raises:
@@ -44,10 +43,9 @@ class RandomStrategy(Strategy):
         admax: int,
         window: int,
         seed: int | None = None,
-        ropteffort: int | None = None,
         threads: int | None = None,
     ) -> None:
-        super().__init__(n, degree, p=p, ropteffort=ropteffort, threads=threads)
+        super().__init__(n, degree, p=p, threads=threads)
         if admax <= admin:
             raise ValueError(f"admax ({admax}) must exceed admin ({admin})")
         if window <= 0:

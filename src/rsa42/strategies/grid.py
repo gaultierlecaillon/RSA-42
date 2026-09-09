@@ -24,7 +24,6 @@ class GridStrategy(Strategy):
         admax: Global upper bound (exclusive) of the search range.
         window: Width of each per-job sub-range. The final window is clipped to
             ``admax`` so the sweep never overshoots.
-        ropteffort: Optional stage-2 root-sieve effort per job.
         threads: Optional per-job worker-thread count.
 
     Raises:
@@ -42,10 +41,9 @@ class GridStrategy(Strategy):
         admin: int,
         admax: int,
         window: int,
-        ropteffort: int | None = None,
         threads: int | None = None,
     ) -> None:
-        super().__init__(n, degree, p=p, ropteffort=ropteffort, threads=threads)
+        super().__init__(n, degree, p=p, threads=threads)
         if admax <= admin:
             raise ValueError(f"admax ({admax}) must exceed admin ({admin})")
         if window <= 0:

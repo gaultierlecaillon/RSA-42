@@ -51,7 +51,8 @@ class PolySelectJob(BaseModel):
         incr: Increment / ``ad`` step (``-incr``); optional.
         nq: Number of special-q's to consider (``-nq``); optional.
         ropteffort: Root-sieve effort for stage-2 ``polyselect_ropt``
-            (``-ropteffort``); optional.
+            (``-ropteffort``); optional. A float, as in CADO-NFS's parameter
+            files (e.g. ``0.1`` for c60, ``0.2`` for c90).
         threads: Worker threads for the stage (``-t``); optional.
         timeout_s: Per-stage wall-clock timeout override; falls back to the
             configured default when unset.
@@ -67,7 +68,7 @@ class PolySelectJob(BaseModel):
     admax: int = Field(ge=0)
     incr: int | None = None
     nq: int | None = None
-    ropteffort: int | None = None
+    ropteffort: float | None = None
     threads: int | None = None
     timeout_s: float | None = None
     strategy: str | None = None
@@ -96,6 +97,11 @@ class PolyResult(BaseModel):
         murphy_e: Murphy's E score — the quantity strategies maximize. Only
             emitted by stage-2 root optimization.
         stage: Which pipeline stage produced this ("size" or "root").
+        index: Position of this polynomial in the CADO-NFS output, taken from
+            the ``### root-optimized polynomial K ###`` header (0-based, equal
+            to the input polynomial's position in the ``-inputpolys`` file).
+            Transient: used by the runner to attribute root-optimized results
+            to their originating job; not persisted.
         raw: The raw text block this result was parsed from (for audit).
         created_at: Parse/ingest timestamp (UTC).
     """
@@ -112,6 +118,7 @@ class PolyResult(BaseModel):
     e: float | None = None
     murphy_e: float | None = None
     stage: str | None = None
+    index: int | None = None
     raw: str | None = None
     created_at: datetime = Field(default_factory=_utcnow)
 

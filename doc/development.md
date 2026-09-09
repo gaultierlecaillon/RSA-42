@@ -46,12 +46,16 @@ pytest -k "not subprocess"      # skip POSIX-only runner tests
 
 Tests are organized by layer:
 
-- **`test_parser.py`** — pure extraction against real fixtures. Cross-platform.
-- **`test_runner.py`** — argv construction (cross-platform) + subprocess
-  orchestration (POSIX only, skipped on Windows).
+- **`test_parser.py`** — pure extraction against real fixtures, plus the
+  shortlist ranking and `.poly` rendering helpers. Cross-platform.
+- **`test_runner.py`** — argv construction (cross-platform) + stage-1 and
+  root-optimization subprocess orchestration, including attribution of
+  root-optimized results to their originating job (POSIX only, skipped on
+  Windows).
 - **`test_storage.py`** — SQLite round-trips with RSA-sized big integers.
 - **`test_strategies.py`** — grid tiling, random reproducibility, range validation.
-- **`test_drive.py`** — concurrency/budget/observe contract of the driver loop.
+- **`test_drive.py`** — concurrency/budget/observe contract of the stage-1 pump,
+  and the global shortlist → root-optimization pipeline.
 
 ## Linting & type checking
 

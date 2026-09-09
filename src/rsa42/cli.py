@@ -3,11 +3,19 @@
 The CLI is the only component that knows about all the others. It owns the
 control flow the design keeps out of the individual layers:
 
-    strategy.propose() -> runner.run_job() -> storage.save_outcome()
-                                           -> strategy.observe()
+    stage 1 (sweep):  strategy.propose() -> runner.run_stage1() -> storage.save_outcome()
+                                                                 -> strategy.observe()
+    stage 2 (once):   shortlist_by_exp_e(all stage-1 results) -> runner.run_ropt()
+                                                                 -> storage.save_results()
 
 Strategies never spawn processes or touch the database; the runner never selects
 coefficient windows; storage never executes anything. This module composes them.
+
+Root optimization is *global*: every window is size-optimized first, then only
+the best ``--nrkeep`` candidates across the whole run, ranked by ``exp_E``, are
+root-optimized. This is the same shape as CADO-NFS's own ``cado-nfs.py`` driver
+(``polyselect1`` -> ``nrkeep`` -> ``polyselect2``) and avoids spending root-sieve
+effort on candidates that would never make the shortlist.
 
 Two subcommands are provided:
 
@@ -15,18 +23,21 @@ Two subcommands are provided:
       persisting every outcome and reporting the best Murphy's E found.
     * ``best`` -- query the database for the globally best polynomials so far.
 
-Concurrency is bounded by ``--concurrency``: jobs are pumped from the (possibly
-unbounded) strategy into an :mod:`asyncio` worker pool so at most N run at once.
+Concurrency is bounded by ``--concurrency``: stage-1 jobs are pumped from the
+(possibly unbounded) strategy into an :mod:`asyncio` worker pool so at most N run
+at once, and the shortlist is root-optimized in at most N parallel batches.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import uuid
 from collections.abc import Iterator
 
 from .config import ConfigError, Settings, get_settings
-from .models import JobStatus, PolySelectJob, RunOutcome
+from .models import JobStatus, PolyResult, PolySelectJob, RunOutcome
+from .parser import shortlist_by_exp_e
 from .runner import PolyselectRunner, Stage2Mode
 from .storage import Storage
 from .strategies import STRATEGIES, Strategy
@@ -55,7 +66,6 @@ def _build_strategy(args: argparse.Namespace) -> Strategy:
         "admax": args.admax,
         "window": args.window,
         "threads": args.threads,
-        "ropteffort": args.ropteffort,
     }
     # The random strategy accepts an optional seed for reproducibility.
     if args.strategy == "random":
@@ -71,7 +81,7 @@ async def _drive(
     budget: int,
     concurrency: int,
 ) -> list[RunOutcome]:
-    """Pump up to ``budget`` jobs through the runner at ``concurrency`` width.
+    """Pump up to ``budget`` stage-1 jobs through the runner at ``concurrency`` width.
 
     The strategy's (possibly unbounded) proposal stream is consumed lazily so
     that unbounded strategies (e.g. random) terminate once the budget is spent.
@@ -102,7 +112,7 @@ async def _drive(
                 queue.task_done()
                 return
             try:
-                outcome = await runner.run_job(item)
+                outcome = await runner.run_stage1(item)
             except Exception as exc:  # noqa: BLE001 — worker loop must survive
                 outcome = RunOutcome(
                     job_id=item.job_id,
@@ -149,17 +159,131 @@ async def _drive(
     return outcomes
 
 
+async def _ropt_shortlist(
+    runner: PolyselectRunner,
+    storage: Storage,
+    candidates: list[PolyResult],
+    *,
+    concurrency: int,
+    threads: int | None,
+    ropteffort: float | None,
+) -> list[RunOutcome]:
+    """Root-optimize a shortlist, spread over at most ``concurrency`` batches.
+
+    Candidates are dealt round-robin (best-first) so every batch holds a mix of
+    ranks: a single timed-out batch cannot take the entire top of the shortlist
+    with it. Each batch's results are persisted as soon as it finishes.
+
+    Args:
+        runner: Execution layer.
+        storage: Persistence layer.
+        candidates: Shortlisted stage-1 results, best first.
+        concurrency: Maximum number of simultaneous ``polyselect_ropt`` runs.
+        threads: Optional per-batch thread count.
+        ropteffort: Optional root-sieve effort.
+
+    Returns:
+        One :class:`RunOutcome` per batch, in completion order.
+    """
+    if not candidates:
+        return []
+    nbatches = max(1, min(concurrency, len(candidates)))
+    batches = [candidates[i::nbatches] for i in range(nbatches)]
+    outcomes: list[RunOutcome] = []
+
+    async def _one(batch: list[PolyResult]) -> None:
+        outcome = await runner.run_ropt(
+            batch,
+            batch_id=f"ropt-{uuid.uuid4().hex[:12]}",
+            threads=threads,
+            ropteffort=ropteffort,
+        )
+        storage.save_results(outcome.results)
+        outcomes.append(outcome)
+        _report_ropt(outcome, len(batch))
+
+    await asyncio.gather(*(_one(batch) for batch in batches))
+    return outcomes
+
+
+async def _run_pipeline(
+    strategy: Strategy,
+    runner: PolyselectRunner,
+    storage: Storage,
+    *,
+    budget: int,
+    concurrency: int,
+    nrkeep: int = 32,
+    threads: int | None = None,
+    ropteffort: float | None = None,
+) -> tuple[list[RunOutcome], list[RunOutcome]]:
+    """Run the full search: stage-1 sweep, then shortlist and root-optimize.
+
+    Args:
+        strategy: Source of jobs and sink for observations.
+        runner: Execution layer.
+        storage: Persistence layer.
+        budget: Maximum number of stage-1 jobs.
+        concurrency: Maximum simultaneous subprocesses in either phase.
+        nrkeep: Size of the global shortlist by ``exp_E`` (``<= 0``
+            root-optimizes every candidate).
+        threads: Optional thread count for the ropt batches.
+        ropteffort: Optional root-sieve effort for the ropt batches.
+
+    Returns:
+        ``(job_outcomes, ropt_outcomes)``: the stage-1 outcomes (one per job,
+        carrying size-optimized candidates) and the root-optimization outcomes
+        (one per batch, carrying Murphy's E).
+    """
+    job_outcomes = await _drive(
+        strategy,
+        runner,
+        storage,
+        budget=budget,
+        concurrency=concurrency,
+    )
+
+    all_size = [r for o in job_outcomes for r in o.results if r.stage == "size"]
+    candidates = shortlist_by_exp_e(all_size, nrkeep)
+    print(
+        f"\nStage 1 done: {len(all_size)} size-optimized polynomials; "
+        f"root-optimizing the best {len(candidates)} by exp_E."
+    )
+    ropt_outcomes = await _ropt_shortlist(
+        runner,
+        storage,
+        candidates,
+        concurrency=concurrency,
+        threads=threads,
+        ropteffort=ropteffort,
+    )
+    return job_outcomes, ropt_outcomes
+
+
 def _report_outcome(outcome: RunOutcome) -> None:
-    """Print a one-line summary of a completed job's outcome."""
-    best = outcome.best
-    if best is not None and best.murphy_e is not None:
-        detail = f"MurphyE={best.murphy_e:.3e}"
+    """Print a one-line summary of a completed stage-1 job."""
+    size_scored = [r.exp_e for r in outcome.results if r.exp_e is not None]
+    if size_scored:
+        detail = f"{len(size_scored)} size-opt polys, best exp_E={min(size_scored):.2f}"
     elif outcome.error:
         detail = outcome.error
     else:
         detail = "no polynomial parsed"
     dur = f"{outcome.duration_s:.1f}s" if outcome.duration_s is not None else "?"
     print(f"[{outcome.status.value:>9}] {outcome.job_id[:8]} ({dur})  {detail}")
+
+
+def _report_ropt(outcome: RunOutcome, n_inputs: int) -> None:
+    """Print a one-line summary of a root-optimization batch."""
+    best = outcome.best
+    if best is not None and best.murphy_e is not None:
+        detail = f"{n_inputs} in -> {len(outcome.results)} out, best MurphyE={best.murphy_e:.3e}"
+    elif outcome.error:
+        detail = outcome.error
+    else:
+        detail = f"{n_inputs} in -> no polynomial parsed"
+    dur = f"{outcome.duration_s:.1f}s" if outcome.duration_s is not None else "?"
+    print(f"[{outcome.status.value:>9}] {outcome.job_id[:13]} ({dur})  {detail}")
 
 
 def _required_binaries(stage2_mode: Stage2Mode) -> tuple[str, ...]:
@@ -209,24 +333,26 @@ def _cmd_run(args: argparse.Namespace) -> int:
     runner = PolyselectRunner(settings, stage2_mode=stage2_mode)
     storage = Storage(settings)
 
-    outcomes = asyncio.run(
-        _drive(
+    job_outcomes, ropt_outcomes = asyncio.run(
+        _run_pipeline(
             strategy,
             runner,
             storage,
             budget=args.budget,
             concurrency=args.concurrency,
+            nrkeep=args.nrkeep,
+            threads=args.threads,
+            ropteffort=args.ropteffort,
         )
     )
 
-    completed = sum(1 for o in outcomes if o.status is JobStatus.COMPLETED)
-    scored = [o.best for o in outcomes if o.best is not None]
-    print(f"\nDone: {completed}/{len(outcomes)} completed, {len(scored)} scored polynomials.")
-    best = max(
-        (b for b in scored if b.murphy_e is not None),
-        key=lambda b: b.murphy_e,  # type: ignore[arg-type,return-value]
-        default=None,
+    completed = sum(1 for o in job_outcomes if o.status is JobStatus.COMPLETED)
+    scored = [r for o in ropt_outcomes for r in o.results if r.murphy_e is not None]
+    print(
+        f"\nDone: {completed}/{len(job_outcomes)} jobs completed, "
+        f"{len(scored)} root-optimized polynomials scored."
     )
+    best = max(scored, key=lambda r: r.murphy_e or 0.0, default=None)
     if best is not None:
         print(f"Best MurphyE this run: {best.murphy_e:.6e} (job {best.job_id[:8]})")
     return 0
@@ -287,14 +413,37 @@ def _build_parser() -> argparse.ArgumentParser:
         default="grid",
         help="exploration strategy (default: grid)",
     )
-    run.add_argument("--budget", type=int, default=8, help="max jobs to run")
-    run.add_argument("--concurrency", type=int, default=4, help="max simultaneous jobs")
-    run.add_argument("--threads", type=int, default=None, help="threads per job (-t)")
+    run.add_argument("--budget", type=int, default=8, help="max stage-1 jobs to run")
     run.add_argument(
-        "--ropteffort",
+        "--concurrency",
+        type=int,
+        default=4,
+        help="max simultaneous stage-1 jobs, and max parallel root-opt batches",
+    )
+    run.add_argument(
+        "--threads",
         type=int,
         default=None,
-        help="stage-2 root-sieve effort (-ropteffort); higher = more thorough root-opt",
+        help="threads per polyselect / polyselect_ropt process (-t)",
+    )
+    run.add_argument(
+        "--nrkeep",
+        type=int,
+        default=32,
+        help=(
+            "number of stage-1 candidates (lowest exp_E across all windows) to "
+            "root-optimize; <= 0 keeps all. Match CADO-NFS's tasks.polyselect.nrkeep "
+            "for the digit size when comparing. (default: 32)"
+        ),
+    )
+    run.add_argument(
+        "--ropteffort",
+        type=float,
+        default=None,
+        help=(
+            "root-sieve effort for the shortlist (-ropteffort); higher = more thorough. "
+            "CADO-NFS params use e.g. 0.1 (c60) to 0.2 (c90); the binary defaults to 5"
+        ),
     )
     run.add_argument("--seed", type=int, default=None, help="PRNG seed (random strategy)")
     run.add_argument(

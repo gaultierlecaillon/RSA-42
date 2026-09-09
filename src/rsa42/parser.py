@@ -80,6 +80,10 @@ _RE_ALPHA = re.compile(r"alpha\s+" + _FLOAT)
 _RE_E = re.compile(r"(?<![A-Za-z_])E\s+" + _FLOAT)
 # MurphyE, e.g. "MurphyE(Bf=...,area=1.000e+16)=6.114e-06".
 _RE_MURPHY = re.compile(r"MurphyE\s*(?:\([^)]*\))?\s*[=:]?\s*" + _FLOAT)
+# Stage-2 block header carrying the input position, e.g.
+# "### root-optimized polynomial 3 ###" (also matches "### input polynomial 3 ###",
+# but those precede commented blocks and are superseded before any result).
+_RE_HEADER_INDEX = re.compile(r"^\s*###.*?\bpolynomial\s+(\d+)\s*###", re.IGNORECASE)
 
 
 def _to_float(value: str | None) -> float | None:
@@ -112,7 +116,7 @@ def _is_block_end(line: str) -> bool:
     return _is_block_start(line)
 
 
-def _split_blocks(text: str) -> list[str]:
+def _split_blocks_indexed(text: str) -> list[tuple[int | None, str]]:
     """Split raw output into uncommented candidate-polynomial blocks.
 
     Each block begins at an uncommented ``n:`` line and extends through the
@@ -122,14 +126,20 @@ def _split_blocks(text: str) -> list[str]:
     trailing ``### Best MurphyE so far`` running-maximum lines, so a block's
     metrics are unambiguously its own.
 
+    Stage-2 output precedes each result with a ``### root-optimized polynomial
+    K ###`` header; ``K`` (the input polynomial's position) is captured from
+    the most recent such header and returned alongside the block. Stage-1
+    output has no headers, so its index is ``None``.
+
     Args:
         text: Raw captured stdout.
 
     Returns:
-        A list of block texts, each describing exactly one polynomial.
+        A list of ``(index, block_text)`` pairs, one per polynomial.
     """
     lines = text.splitlines()
-    blocks: list[str] = []
+    blocks: list[tuple[int | None, str]] = []
+    pending_index: int | None = None
     i = 0
     n = len(lines)
     while i < n:
@@ -139,20 +149,35 @@ def _split_blocks(text: str) -> list[str]:
             while j < n and not _is_block_end(lines[j]):
                 block.append(lines[j])
                 j += 1
-            blocks.append("\n".join(block))
+            blocks.append((pending_index, "\n".join(block)))
+            pending_index = None
             i = j
         else:
+            header = _RE_HEADER_INDEX.match(lines[i])
+            if header is not None:
+                pending_index = int(header.group(1))
             i += 1
     return blocks
 
 
-def _parse_block(block: str, job_id: str, stage: str | None) -> PolyResult | None:
+def _split_blocks(text: str) -> list[str]:
+    """Return only the block texts from :func:`_split_blocks_indexed`."""
+    return [block for _, block in _split_blocks_indexed(text)]
+
+
+def _parse_block(
+    block: str,
+    job_id: str,
+    stage: str | None,
+    index: int | None = None,
+) -> PolyResult | None:
     """Parse a single block into a :class:`PolyResult`.
 
     Args:
         block: Text of one uncommented candidate-polynomial block.
         job_id: Owning job identifier, stamped onto the result.
         stage: Pipeline stage label ("size" or "root"), if known.
+        index: Input position from the stage-2 block header, if any.
 
     Returns:
         A populated :class:`PolyResult`, or ``None`` if the block contains no
@@ -193,6 +218,7 @@ def _parse_block(block: str, job_id: str, stage: str | None) -> PolyResult | Non
         e=_to_float(e_match.group(1)) if e_match else None,
         murphy_e=_to_float(murphy_match.group(1)) if murphy_match else None,
         stage=stage,
+        index=index,
         raw=block.strip(),
     )
 
@@ -242,11 +268,82 @@ def parse_output(
         May be empty if the output contains no polynomials.
     """
     results: list[PolyResult] = []
-    for block in _split_blocks(text):
-        parsed = _parse_block(block, job_id=job_id, stage=stage)
+    for index, block in _split_blocks_indexed(text):
+        parsed = _parse_block(block, job_id=job_id, stage=stage, index=index)
         if parsed is not None:
             results.append(parsed)
     return results
+
+
+def format_poly(result: PolyResult) -> str:
+    """Render a polynomial in the CADO-NFS ``.poly`` interchange format.
+
+    Emits the frozen fields only (``n:``, ``Y0:``, ``Y1:``, ``c0..cN:``), which
+    is exactly the uncommented content ``polyselect`` prints and
+    ``polyselect_ropt -inputpolys`` reads back (verified in Phase 1: stage-1
+    stdout is accepted directly). ``skew`` is deliberately omitted because
+    stage-1 output has no ``skew:`` line and ``polyselect_ropt`` recomputes it.
+
+    Args:
+        result: The polynomial to render.
+
+    Returns:
+        The block text, without a trailing newline.
+    """
+    lines = [f"n: {result.n}"]
+    if result.y0 is not None:
+        lines.append(f"Y0: {result.y0}")
+    if result.y1 is not None:
+        lines.append(f"Y1: {result.y1}")
+    lines.extend(f"c{power}: {coeff}" for power, coeff in enumerate(result.coeffs))
+    return "\n".join(lines)
+
+
+def format_polys(results: list[PolyResult]) -> str:
+    """Render several polynomials as one ``-inputpolys`` file.
+
+    Blocks are separated by a blank line, mirroring raw ``polyselect`` stdout,
+    and their order defines the ``K`` in ``### root-optimized polynomial K ###``.
+
+    Args:
+        results: Polynomials to render, in the order they should be numbered.
+
+    Returns:
+        The full file contents, newline-terminated.
+    """
+    return "\n\n".join(format_poly(r) for r in results) + "\n"
+
+
+def shortlist_by_exp_e(results: list[PolyResult], keep: int) -> list[PolyResult]:
+    """Select the best size-optimized candidates for root optimization.
+
+    Mirrors CADO-NFS's ``nrkeep``: across *all* stage-1 windows, keep the
+    ``keep`` polynomials with the **lowest** ``exp_E`` (expected E after root
+    optimization, ``lognorm + estimated alpha``; smaller is better) and spend
+    root-sieve effort only on those. Duplicate polynomials (same coefficients
+    and linear polynomial) are collapsed.
+
+    Args:
+        results: Candidate results from any number of jobs; entries without an
+            ``exp_e`` or coefficients are ignored.
+        keep: Maximum number to return. ``<= 0`` means keep all.
+
+    Returns:
+        Up to ``keep`` results ordered from best (lowest ``exp_e``) to worst.
+    """
+    scored = [r for r in results if r.exp_e is not None and r.coeffs]
+    scored.sort(key=lambda r: r.exp_e if r.exp_e is not None else float("inf"))
+    seen: set[tuple[tuple[int, ...], int | None, int | None]] = set()
+    chosen: list[PolyResult] = []
+    for result in scored:
+        key = (tuple(result.coeffs), result.y0, result.y1)
+        if key in seen:
+            continue
+        seen.add(key)
+        chosen.append(result)
+        if keep > 0 and len(chosen) >= keep:
+            break
+    return chosen
 
 
 def best_result(results: list[PolyResult]) -> PolyResult | None:

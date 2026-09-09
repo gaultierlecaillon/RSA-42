@@ -36,7 +36,6 @@ CREATE TABLE IF NOT EXISTS jobs (
     admax         INTEGER NOT NULL,
     incr          INTEGER,
     nq            INTEGER,
-    ropteffort    INTEGER,
     threads       INTEGER,
     timeout_s     REAL,
     strategy      TEXT,
@@ -112,14 +111,13 @@ class Storage:
             conn.execute(
                 """
                 INSERT INTO jobs (
-                    job_id, n, degree, p, admin, admax, incr, nq, ropteffort,
+                    job_id, n, degree, p, admin, admax, incr, nq,
                     threads, timeout_s, strategy, extra_args, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(job_id) DO UPDATE SET
                     n=excluded.n, degree=excluded.degree, p=excluded.p,
                     admin=excluded.admin, admax=excluded.admax,
-                    incr=excluded.incr, nq=excluded.nq,
-                    ropteffort=excluded.ropteffort, threads=excluded.threads,
+                    incr=excluded.incr, nq=excluded.nq, threads=excluded.threads,
                     timeout_s=excluded.timeout_s, strategy=excluded.strategy,
                     extra_args=excluded.extra_args, status=excluded.status
                 """,
@@ -132,7 +130,6 @@ class Storage:
                     job.admax,
                     job.incr,
                     job.nq,
-                    job.ropteffort,
                     job.threads,
                     job.timeout_s,
                     job.strategy,
@@ -177,6 +174,22 @@ class Storage:
         """
         with self._connect() as conn:
             self._insert_result(conn, result)
+
+    def save_results(self, results: list[PolyResult]) -> None:
+        """Insert several parsed results in one transaction.
+
+        Used for root-optimized results, which belong to a batch spanning many
+        jobs: each result's ``job_id`` must already name an existing job row
+        (the runner attributes them to their originating stage-1 job).
+
+        Args:
+            results: The parsed results to persist.
+        """
+        if not results:
+            return
+        with self._connect() as conn:
+            for result in results:
+                self._insert_result(conn, result)
 
     @staticmethod
     def _insert_result(conn: sqlite3.Connection, result: PolyResult) -> None:

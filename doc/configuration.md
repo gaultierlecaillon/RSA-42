@@ -8,10 +8,10 @@ environment variables or a `.env` file in the project root.
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `CADO_BIN_DIR` | `Path` | `~/opt/cado-nfs/build/<hostname>/polyselect` | Directory containing `polyselect` and `polyselect_ropt`. |
-| `DB_PATH` | `Path` | `~/rsa-42/rsa42.db` | SQLite database file for persisted jobs and results. |
-| `WORK_DIR` | `Path` | `~/rsa-42/tmp` | Root scratch directory. Each job gets its own subdirectory here; it is deleted on completion/timeout/kill. Never use `/tmp`. |
-| `DEFAULT_TIMEOUT_S` | `float` | `600` | Default per-stage wall-clock timeout in seconds. |
+| `CADO_BIN_DIR` | `Path` | **(required — no default)** | Directory containing `polyselect` and `polyselect_ropt`. Has no default because CADO-NFS builds are host-specific; the harness refuses to run until it is set. |
+| `DB_PATH` | `Path` | `$XDG_DATA_HOME/rsa42/rsa42.db` (`~/.local/share/rsa42/rsa42.db`) | SQLite database file for persisted jobs and results. |
+| `WORK_DIR` | `Path` | `$XDG_DATA_HOME/rsa42/tmp` (`~/.local/share/rsa42/tmp`) | Root scratch directory. Each job gets its own subdirectory here; it is deleted on completion/timeout/kill. Never use `/tmp`. |
+| `DEFAULT_TIMEOUT_S` | `float` | `600` | Default wall-clock timeout in seconds, applied separately to each stage-1 job and to each root-optimization batch. |
 
 ## How it works
 
@@ -35,9 +35,11 @@ WORK_DIR=/tmp/test-run rsa42 run -n ...  # overrides .env
 
 ## Scratch management
 
-Each job creates `WORK_DIR/<job_id>/` and CADO-NFS intermediate files are
-written there (via `TMPDIR`/`TMP`/`TEMP` env vars). The directory is always
-removed in a `finally` block — a crash, timeout, or kill cannot leak files.
+Each stage-1 job creates `WORK_DIR/<job_id>/`, and each root-optimization batch
+creates `WORK_DIR/ropt-<id>/` holding the shortlist's `candidates.poly`.
+CADO-NFS intermediate files are written there too (via `TMPDIR`/`TMP`/`TEMP`
+env vars). The directory is always removed in a `finally` block — a crash,
+timeout, or kill cannot leak files.
 
 The parent directories (`WORK_DIR` and `DB_PATH`'s parent) are created
 automatically on startup.

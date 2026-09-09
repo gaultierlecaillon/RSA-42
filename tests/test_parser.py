@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from rsa42.models import PolyResult
-from rsa42.parser import best_result, parse_output
+from rsa42.parser import best_result, format_polys, parse_output, shortlist_by_exp_e
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -132,3 +132,51 @@ def test_best_result_none_when_unscored() -> None:
     a = PolyResult(job_id="j", n="1", murphy_e=None)
     assert best_result([a]) is None
     assert best_result([]) is None
+
+
+def test_root_blocks_carry_input_index() -> None:
+    """Stage-2 results record the ``### root-optimized polynomial K ###`` index.
+
+    ``K`` is the 0-based position of the input polynomial in the ``-inputpolys``
+    file; ``polyselect_ropt`` emits results out of order (thread completion), so
+    the runner needs ``K`` to attribute each result to its originating job.
+    """
+    root = parse_output(_load("polyselect_root.txt"), job_id="r", stage="root")
+    assert [r.index for r in root] == [1, 3, 0, 2, 4, 5, 7, 6]
+    # Y1 is preserved by root optimization: cross-check the index mapping.
+    size = parse_output(_load("polyselect_size.txt"), job_id="s", stage="size")
+    for r in root:
+        assert r.index is not None
+        assert r.y1 == size[r.index].y1
+    # Stage-1 output has no such headers.
+    assert all(r.index is None for r in size)
+
+
+def test_format_polys_roundtrips_through_parser() -> None:
+    """Rendered ``.poly`` blocks re-parse to the same polynomials, in order."""
+    size = parse_output(_load("polyselect_size.txt"), job_id="s", stage="size")
+    text = format_polys(size)
+    assert text.startswith("n: 353493749731236273014678071260920590602836471602131\n")
+    assert text.endswith("\n")
+    again = parse_output(text, job_id="again")
+    assert [(r.n, r.y0, r.y1, r.coeffs) for r in again] == [
+        (r.n, r.y0, r.y1, r.coeffs) for r in size
+    ]
+
+
+def test_shortlist_by_exp_e_keeps_lowest_and_dedupes() -> None:
+    """The shortlist is the ``keep`` lowest-``exp_E`` distinct polynomials."""
+
+    def _mk(exp_e: float | None, c0: int, job: str = "j") -> PolyResult:
+        return PolyResult(job_id=job, n="1", coeffs=[c0, 1], exp_e=exp_e, stage="size")
+
+    pool = [
+        _mk(15.0, 1),
+        _mk(14.0, 2),
+        _mk(16.0, 3),
+        _mk(14.0, 2, job="other-window"),  # duplicate polynomial, dropped
+        _mk(None, 9),  # unscored, ignored
+    ]
+    assert [r.coeffs[0] for r in shortlist_by_exp_e(pool, keep=2)] == [2, 1]
+    assert [r.coeffs[0] for r in shortlist_by_exp_e(pool, keep=0)] == [2, 1, 3]
+    assert shortlist_by_exp_e([], keep=5) == []

@@ -66,6 +66,8 @@ def _build_strategy(args: argparse.Namespace) -> Strategy:
         "admax": args.admax,
         "window": args.window,
         "threads": args.threads,
+        "incr": args.incr,
+        "nq": args.nq,
     }
     # The random strategy accepts an optional seed for reproducibility.
     if args.strategy == "random":
@@ -307,6 +309,31 @@ def _required_binaries(stage2_mode: Stage2Mode) -> tuple[str, ...]:
     return ("polyselect",)
 
 
+def _stage2_extra_args(args: argparse.Namespace) -> dict[str, str]:
+    """Collect the optional Murphy's E sieving parameters for stage 2.
+
+    ``polyselect_ropt`` scores each candidate by Murphy's E over a sieving
+    ``-area`` with smoothness bounds ``-Bf`` / ``-Bg``. CADO-NFS derives these
+    from its per-size sieving parameters (``I``, ``lim0``, ``lim1``); when the
+    flags are omitted the binary's defaults apply, and the resulting Murphy's E
+    is on a different scale from CADO-NFS's own runs.
+
+    Args:
+        args: Parsed arguments from the ``run`` subcommand.
+
+    Returns:
+        Raw ``flag -> value`` pairs for :class:`PolyselectRunner`.
+    """
+    extra: dict[str, str] = {}
+    if args.area is not None:
+        extra["-area"] = repr(args.area)
+    if args.bf is not None:
+        extra["-Bf"] = repr(args.bf)
+    if args.bg is not None:
+        extra["-Bg"] = repr(args.bg)
+    return extra
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     """Handle the ``run`` subcommand.
 
@@ -330,7 +357,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
     settings.ensure_dirs()
 
     strategy = _build_strategy(args)
-    runner = PolyselectRunner(settings, stage2_mode=stage2_mode)
+    runner = PolyselectRunner(
+        settings, stage2_mode=stage2_mode, stage2_extra_args=_stage2_extra_args(args)
+    )
     storage = Storage(settings)
 
     job_outcomes, ropt_outcomes = asyncio.run(
@@ -425,6 +454,41 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="threads per polyselect / polyselect_ropt process (-t)",
+    )
+    run.add_argument(
+        "--incr",
+        type=int,
+        default=None,
+        help="leading-coefficient increment (-incr); polyselect defaults to 60",
+    )
+    run.add_argument(
+        "--nq",
+        type=int,
+        default=None,
+        help=(
+            "special-q's per leading coefficient (-nq); polyselect defaults to 1000. "
+            "CADO-NFS params use 64 (c60/c70) to 256 (c90)"
+        ),
+    )
+    run.add_argument(
+        "--area",
+        type=float,
+        default=None,
+        help="sieving area for Murphy's E in stage 2 (-area); binary default 1e16",
+    )
+    run.add_argument(
+        "--Bf",
+        dest="bf",
+        type=float,
+        default=None,
+        help="algebraic smoothness bound for Murphy's E (-Bf); binary default 1e7",
+    )
+    run.add_argument(
+        "--Bg",
+        dest="bg",
+        type=float,
+        default=None,
+        help="rational smoothness bound for Murphy's E (-Bg); binary default 5e6",
     )
     run.add_argument(
         "--nrkeep",

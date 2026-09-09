@@ -122,6 +122,11 @@ class PolyselectRunner:
         stage2_mode: How stage-2 is invoked (see :class:`Stage2Mode`).
         stage2_bin: Name of the stage-2 binary/script (used for
             :attr:`Stage2Mode.STANDALONE` and :attr:`Stage2Mode.PYTHON`).
+        stage2_extra_args: Additional raw ``flag -> value`` pairs appended to
+            every stage-2 command line, e.g. ``{"-area": "3.2e10", "-Bf":
+            "524288", "-Bg": "262144"}``. Murphy's E is defined relative to
+            these sieving parameters, so they must match CADO-NFS's own
+            ``polyselect_ropt`` invocation when comparing against it.
     """
 
     def __init__(
@@ -131,11 +136,13 @@ class PolyselectRunner:
         stage1_bin: str = "polyselect",
         stage2_mode: Stage2Mode = Stage2Mode.STANDALONE,
         stage2_bin: str = "polyselect_ropt",
+        stage2_extra_args: dict[str, str] | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.stage1_bin = stage1_bin
         self.stage2_mode = stage2_mode
         self.stage2_bin = stage2_bin
+        self.stage2_extra_args = dict(stage2_extra_args or {})
         self.settings.ensure_dirs()
 
     # --- argv construction --------------------------------------------------
@@ -212,6 +219,8 @@ class PolyselectRunner:
             argv += ["-t", str(threads)]
         if ropteffort is not None:
             argv += ["-ropteffort", str(ropteffort)]
+        for key, val in self.stage2_extra_args.items():
+            argv += [key, val]
         argv += ["-inputpolys", str(poly_file)]
         return argv
 

@@ -36,6 +36,11 @@ class Strategy(abc.ABC):
         p: Prime bound ``-P`` for the degree-1 coeff of ``g(x)`` — a required
             ``polyselect`` parameter (Phase 1), stamped onto every proposed job.
         threads: Optional per-job worker-thread count passed through to jobs.
+        incr: Optional leading-coefficient increment (``-incr``) stamped onto
+            every job; ``None`` leaves ``polyselect``'s default (60).
+        nq: Optional number of special-q's per ``ad`` (``-nq``) stamped onto
+            every job; ``None`` leaves ``polyselect``'s default (1000).
+            CADO-NFS's parameter files use 64 at c60/c70 and 256 at c90.
     """
 
     #: Human-readable strategy name, stamped onto proposed jobs for provenance.
@@ -48,11 +53,15 @@ class Strategy(abc.ABC):
         *,
         p: int,
         threads: int | None = None,
+        incr: int | None = None,
+        nq: int | None = None,
     ) -> None:
         self.n = n
         self.degree = degree
         self.p = p
         self.threads = threads
+        self.incr = incr
+        self.nq = nq
 
     @abc.abstractmethod
     def propose(self) -> Iterator[PolySelectJob]:
@@ -87,6 +96,8 @@ class Strategy(abc.ABC):
         Returns:
             A validated :class:`PolySelectJob` tagged with this strategy's name.
         """
+        fields: dict[str, object] = {"incr": self.incr, "nq": self.nq}
+        fields.update(extra)
         return PolySelectJob(
             job_id=uuid.uuid4().hex,
             n=self.n,
@@ -96,5 +107,5 @@ class Strategy(abc.ABC):
             admax=admax,
             threads=self.threads,
             strategy=self.name,
-            **extra,  # type: ignore[arg-type]
+            **fields,  # type: ignore[arg-type]
         )

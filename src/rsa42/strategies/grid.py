@@ -25,6 +25,8 @@ class GridStrategy(Strategy):
         window: Width of each per-job sub-range. The final window is clipped to
             ``admax`` so the sweep never overshoots.
         threads: Optional per-job worker-thread count.
+        incr: Optional ``-incr`` for every job (see :class:`Strategy`).
+        nq: Optional ``-nq`` for every job (see :class:`Strategy`).
 
     Raises:
         ValueError: If ``admax <= admin`` or ``window <= 0``.
@@ -42,8 +44,10 @@ class GridStrategy(Strategy):
         admax: int,
         window: int,
         threads: int | None = None,
+        incr: int | None = None,
+        nq: int | None = None,
     ) -> None:
-        super().__init__(n, degree, p=p, threads=threads)
+        super().__init__(n, degree, p=p, threads=threads, incr=incr, nq=nq)
         if admax <= admin:
             raise ValueError(f"admax ({admax}) must exceed admin ({admin})")
         if window <= 0:

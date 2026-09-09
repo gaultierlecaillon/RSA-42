@@ -26,6 +26,8 @@ class RandomStrategy(Strategy):
         window: Width of each sampled sub-range. Clipped to ``admax`` at the top.
         seed: Optional PRNG seed for reproducible runs.
         threads: Optional per-job worker-thread count.
+        incr: Optional ``-incr`` for every job (see :class:`Strategy`).
+        nq: Optional ``-nq`` for every job (see :class:`Strategy`).
 
     Raises:
         ValueError: If ``admax <= admin`` or ``window <= 0``.
@@ -44,8 +46,10 @@ class RandomStrategy(Strategy):
         window: int,
         seed: int | None = None,
         threads: int | None = None,
+        incr: int | None = None,
+        nq: int | None = None,
     ) -> None:
-        super().__init__(n, degree, p=p, threads=threads)
+        super().__init__(n, degree, p=p, threads=threads, incr=incr, nq=nq)
         if admax <= admin:
             raise ValueError(f"admax ({admax}) must exceed admin ({admin})")
         if window <= 0:

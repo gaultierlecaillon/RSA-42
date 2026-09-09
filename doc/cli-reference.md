@@ -33,6 +33,11 @@ rsa42 run -n <N> --degree <d> -P <P> --admin <lo> --admax <hi> --window <w> [opt
 | `--threads` | (none) | Worker threads per `polyselect` / `polyselect_ropt` process (`-t`). |
 | `--nrkeep` | `32` | Number of stage-1 candidates (lowest `exp_E` across all windows) to root-optimize. `<= 0` keeps all. Match CADO-NFS's `tasks.polyselect.nrkeep` for the digit size when comparing (10 at c60, 20 at c70, 40 at c90). |
 | `--ropteffort` | (none) | Root-sieve effort for the shortlist (`-ropteffort`, float). CADO-NFS's parameter files use 0.1 (c60) to 0.2 (c90); the binary's own default is 5. |
+| `--incr` | (none) | Leading-coefficient increment passed to `polyselect` (`-incr`). CADO-NFS's parameter files use 60; the binary's own default is also 60. |
+| `--nq` | (none) | Number of special-q's per `ad` passed to `polyselect` (`-nq`). CADO-NFS's parameter files use 64 (c60, c70) or 256 (c90); the binary's own default is 1000. |
+| `--area` | (none) | Sieving area passed to `polyselect_ropt` (`-area`) for the Murphy's E computation. Set it, together with `--Bf` / `--Bg`, to the values `cado-nfs.py` derives from its `tasks.I` / `tasks.lim*` parameters when comparing scores against a CADO-NFS run. |
+| `--Bf` | (none) | Algebraic smoothness bound for Murphy's E (`-Bf` on `polyselect_ropt`). |
+| `--Bg` | (none) | Rational smoothness bound for Murphy's E (`-Bg` on `polyselect_ropt`). |
 | `--seed` | (none) | PRNG seed for the `random` strategy (reproducibility). |
 | `--stage2-mode` | `standalone` | How stage-2 root-opt is invoked: `standalone`, `flag`, or `python`. |
 

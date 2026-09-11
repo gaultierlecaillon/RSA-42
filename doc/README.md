@@ -83,10 +83,15 @@ scratch directories are managed.
 | [design.md](design.md) | Understand the rationale: why GNFS, why CADO-NFS, why async, why SQLite, why not pin CADO-NFS. |
 | [development.md](development.md) | Find the file layout, run the tests, and follow recipes for extending strategies/parser. |
 | [baseline.md](baseline.md) | See the controlled comparison against `cado-nfs.py` at equal parameters (c60/c70/c90), the parameter mapping, the first strategy and shortlist experiments, and how to reproduce them. |
+| [workplan.md](workplan.md) | Start the research work: the claim, the six research axes with gates and kill criteria, and the ordered task list by phase (P0 to P6) with schedule and dependencies. |
+| [literature-review.md](literature-review.md) | Check what is already published on polynomial selection, the numbered source table cited by the work plan, and the counterevidence that narrowed each axis. |
 
 There is also a [PLAN.md](../PLAN.md) at the repo root — the original
-implementation plan. It's historical context, not current reference material;
-the docs above are the source of truth.
+implementation plan — and two earlier planning documents,
+[discovery-plan.md](discovery-plan.md) and
+[ingredients-deep-dive.md](ingredients-deep-dive.md), which were merged into
+[workplan.md](workplan.md). All three are historical context, not current
+reference material; the docs above are the source of truth.
 
 ## A suggested first read-through
 

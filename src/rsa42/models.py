@@ -134,6 +134,17 @@ class RunOutcome(BaseModel):
         status: Terminal :class:`JobStatus`.
         returncode: Final subprocess exit code (``None`` if killed/timed out).
         duration_s: Wall-clock execution time in seconds.
+        cpu_s: CPU seconds (user + system) consumed by the child process tree,
+            as reported by the kernel's rusage via the GNU ``time`` wrapper.
+            This is the authoritative cost figure: every budget in
+            ``doc/workplan.md`` is in core-seconds, and wall time undercounts a
+            multi-threaded ``polyselect`` by roughly the thread count. ``None``
+            when the wrapper was unavailable or the process could not be
+            accounted (e.g. killed before the wrapper reported).
+        cado_cpu_s: CPU seconds as self-reported by CADO-NFS on its
+            ``# Stat: total phase took Xs`` line (``CLOCK_PROCESS_CPUTIME_ID``).
+            Only present on a clean exit. Kept as a cross-check for ``cpu_s``;
+            the two should agree to within process start-up overhead.
         results: Polynomials parsed from the run (best-first is not guaranteed;
             callers select by ``murphy_e``).
         stdout: Captured standard output.
@@ -145,6 +156,8 @@ class RunOutcome(BaseModel):
     status: JobStatus
     returncode: int | None = None
     duration_s: float | None = None
+    cpu_s: float | None = None
+    cado_cpu_s: float | None = None
     results: list[PolyResult] = Field(default_factory=list)
     stdout: str | None = None
     stderr: str | None = None

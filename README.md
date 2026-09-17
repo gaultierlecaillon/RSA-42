@@ -100,7 +100,7 @@ tunable stage, not a threat to any real key.
 src/rsa42/
 ├── config.py           # env-driven settings (pydantic-settings)
 ├── models.py           # PolySelectJob, PolyResult, RunOutcome
-├── runner.py           # async subprocess orchestration
+├── runner.py           # async subprocess orchestration + CPU accounting
 ├── parser.py           # pure stdout → PolyResult extraction
 ├── storage.py          # SQLite persistence
 ├── strategies/         # pluggable exploration (grid, random)
@@ -117,7 +117,7 @@ mental model of the system, and "where to start" reading paths by goal.
 | [Index](doc/README.md) | Overview, mental model, and where to start by goal |
 | [Setup](doc/setup.md) | System packages, CADO-NFS build, Python env, configuration |
 | [Architecture](doc/architecture.md) | Layers, data flow, design invariants, strategies, parser |
-| [CLI Reference](doc/cli-reference.md) | All `run` / `best` flags with examples |
+| [CLI Reference](doc/cli-reference.md) | All `run` / `best` flags, CPU accounting, with examples |
 | [Configuration](doc/configuration.md) | Environment variables, scratch management |
 | [Development](doc/development.md) | Testing, linting, adding strategies/parser fields |
 | [Design](doc/design.md) | Rationale for key decisions |

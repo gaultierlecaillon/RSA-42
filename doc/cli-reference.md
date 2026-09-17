@@ -67,28 +67,59 @@ rsa42 run \
 ### Output
 
 Each completed stage-1 job prints a one-line summary. `exp_E` is the stage-1
-score (lower is better):
+score (lower is better). The cost is given as wall clock followed by CPU
+(core-seconds); with `--threads 8` the second number is the larger one, and it
+is the one budgets are stated in:
 
 ```
-[completed] a1b2c3d4 (12.3s)  6 size-opt polys, best exp_E=14.43
+[completed] a1b2c3d4 (12.3s / 95.1 core-s)  6 size-opt polys, best exp_E=14.43
 [  timeout] e5f6a7b8 (600.0s)  stage-1 timed out after 600s
-[   failed] 9a0b1c2d (0.4s)  stage-1 exited with code 1
+[   failed] 9a0b1c2d (0.4s / 0.4 core-s)  stage-1 exited with code 1
 ```
+
+A killed run shows wall clock alone: the wrapper reports only after waiting on
+the child, so a timed-out job's CPU is genuinely unknown rather than zero.
 
 When the budget is spent, the shortlist is announced and each root-optimization
-batch prints its own line:
+batch prints its own line, then the run totals its cost per stage:
 
 ```
 Stage 1 done: 48 size-optimized polynomials; root-optimizing the best 16 by exp_E.
-[completed] ropt-3f9a1c2b (41.0s)  8 in -> 8 out, best MurphyE=7.487e-06
-[completed] ropt-b71e0d44 (39.2s)  8 in -> 8 out, best MurphyE=7.171e-06
+[completed] ropt-3f9a1c2b (41.0s / 321.9 core-s)  8 in -> 8 out, best MurphyE=7.487e-06
+[completed] ropt-b71e0d44 (39.2s / 307.4 core-s)  8 in -> 8 out, best MurphyE=7.171e-06
 
 Done: 8/8 jobs completed, 16 root-optimized polynomials scored.
+Selection cost: stage 1 761.2 core-s, stage 2 629.3 core-s, total 1390.5 core-s
 Best MurphyE this run: 7.487000e-06 (job a1b2c3d4)
 ```
 
 The job id on the last line is the stage-1 window that produced the winning
 polynomial, not the root-optimization batch.
+
+If any run could not be accounted for, the cost line says so
+(`[2 run(s) unaccounted]`) rather than quietly reporting a total that is too
+low. That happens when runs timed out, or when no GNU `time` is installed --
+see [CPU accounting](#cpu-accounting).
+
+### CPU accounting
+
+Every budget in [workplan.md](workplan.md) is denominated in CPU seconds, so the
+harness records them per subprocess:
+
+| Column | Source | Use |
+|---|---|---|
+| `duration_s` | Harness wall clock | What you wait for. Undercounts a `-t N` run by up to N. |
+| `cpu_s` | Kernel rusage, via the GNU `time` wrapper | **The budget figure.** User + system seconds for that one child. |
+| `cado_cpu_s` | CADO's own `# Stat: total phase took Xs` | Independent cross-check; the two should agree to within process start-up. |
+
+`resource.getrusage(RUSAGE_CHILDREN)` is not used: it is process-wide and
+cumulative, so with `--concurrency` subprocesses in flight it cannot attribute
+CPU to a single job. The wrapper writes to a file inside the job's scratch dir,
+never to stdout, so parsed output is byte-identical to an unwrapped run.
+
+Without a GNU `time` on the machine (`/usr/bin/time`, package `time` on
+Debian/Ubuntu) the harness still runs: it logs a warning once, leaves `cpu_s`
+empty, and falls back to `cado_cpu_s` in the printed cost.
 
 ## `rsa42 best`
 

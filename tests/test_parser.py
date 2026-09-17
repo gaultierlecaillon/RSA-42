@@ -14,7 +14,13 @@ from pathlib import Path
 import pytest
 
 from rsa42.models import PolyResult
-from rsa42.parser import best_result, format_polys, parse_output, shortlist_by_exp_e
+from rsa42.parser import (
+    best_result,
+    format_polys,
+    parse_cado_cpu_s,
+    parse_output,
+    shortlist_by_exp_e,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -180,3 +186,40 @@ def test_shortlist_by_exp_e_keeps_lowest_and_dedupes() -> None:
     assert [r.coeffs[0] for r in shortlist_by_exp_e(pool, keep=2)] == [2, 1]
     assert [r.coeffs[0] for r in shortlist_by_exp_e(pool, keep=0)] == [2, 1, 3]
     assert shortlist_by_exp_e([], keep=5) == []
+
+
+# --- CADO's self-reported CPU accounting -------------------------------------
+
+
+def test_cado_cpu_s_read_from_both_stages() -> None:
+    """Both binaries report their phase CPU time, and both are picked up."""
+    assert parse_cado_cpu_s(_load("polyselect_size.txt")) == pytest.approx(0.04)
+    assert parse_cado_cpu_s(_load("polyselect_root.txt")) == pytest.approx(2.48)
+
+
+def test_cado_cpu_s_ignores_the_wall_clock_sibling() -> None:
+    """The ``(WCT)`` line sits right next to the CPU one and must never win.
+
+    Confusing the two would substitute wall time for CPU time in every budget,
+    and at ``-t 16`` that is an order-of-magnitude error in the harness's
+    favour — the direction that would go unnoticed.
+    """
+    text = "# Stat: total phase took (WCT) 0.01s\n# Stat: total phase took 3.50s\n"
+    assert parse_cado_cpu_s(text) == pytest.approx(3.50)
+    assert parse_cado_cpu_s("# Stat: total phase took (WCT) 0.01s\n") is None
+
+
+def test_cado_cpu_s_absent_from_killed_output() -> None:
+    """A run killed before it printed its stats is unaccounted, not zero."""
+    assert parse_cado_cpu_s("") is None
+    assert parse_cado_cpu_s("n: 1\nY0: 1\nY1: 1\nc0: 1\nc1: 1\n") is None
+
+
+def test_cado_cpu_s_does_not_match_other_stat_lines() -> None:
+    """Sibling ``# Stat:`` timings for sub-phases are not the phase total."""
+    text = (
+        "# Stat: rootsieve took 2.45s\n"
+        "# Stat:  (tuning took 1.82s)\n"
+        "# Stat: size-optimization took 0.00s\n"
+    )
+    assert parse_cado_cpu_s(text) is None

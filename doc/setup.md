@@ -9,8 +9,14 @@
 
 ```bash
 sudo apt update && sudo apt install -y build-essential cmake \
-     libgmp-dev libmpfr-dev libmpc-dev zlib1g-dev python3-pip python3-venv
+     libgmp-dev libmpfr-dev libmpc-dev zlib1g-dev python3-pip python3-venv time
 ```
+
+`time` above is the GNU `/usr/bin/time` binary, not the shell builtin. The
+harness uses it to charge each subprocess its CPU seconds, which is the unit
+every budget is stated in. Without it runs still work, but `cpu_s` stays empty
+and costs fall back to CADO's self-reported figure -- see
+[CPU accounting](cli-reference.md#cpu-accounting).
 
 ## Building CADO-NFS
 

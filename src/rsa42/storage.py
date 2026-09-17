@@ -12,6 +12,9 @@ Design notes:
       used — callers on other threads open their own :class:`Storage`.
     * The schema is created idempotently via ``CREATE TABLE IF NOT EXISTS`` so
       the first run bootstraps the database with no separate migration step.
+      Columns added later cannot be picked up that way, so :data:`_ADDED_COLUMNS`
+      carries them and :meth:`Storage._add_missing_columns` ``ALTER``s them in on
+      open — additive only, never a destructive rewrite.
     * Coefficient lists and the free-form ``extra_args`` map are stored as JSON
       text columns; RSA-sized ``N`` and the big-integer ``Y0``/``Y1`` are stored
       as TEXT to avoid SQLite's 64-bit integer ceiling.
@@ -43,6 +46,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     status        TEXT NOT NULL DEFAULT 'pending',
     returncode    INTEGER,
     duration_s    REAL,
+    cpu_s         REAL,
+    cado_cpu_s    REAL,
     error         TEXT,
     created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -69,6 +74,15 @@ CREATE INDEX IF NOT EXISTS idx_results_job ON results(job_id);
 CREATE INDEX IF NOT EXISTS idx_results_murphy ON results(murphy_e);
 """
 
+# Columns introduced after the initial schema. ``CREATE TABLE IF NOT EXISTS``
+# silently leaves an existing table alone, so a database created before a column
+# landed needs an explicit ``ALTER``. Appending here (never rewriting _SCHEMA's
+# history) keeps fresh and pre-existing databases on the same shape.
+_ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("jobs", "cpu_s", "REAL"),
+    ("jobs", "cado_cpu_s", "REAL"),
+)
+
 
 class Storage:
     """Thin SQLite-backed persistence for jobs and results.
@@ -94,9 +108,22 @@ class Storage:
         return conn
 
     def init_db(self) -> None:
-        """Create the schema if it does not yet exist (idempotent)."""
+        """Create the schema and apply additive migrations (idempotent)."""
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            self._add_missing_columns(conn)
+
+    @staticmethod
+    def _add_missing_columns(conn: sqlite3.Connection) -> None:
+        """Add any :data:`_ADDED_COLUMNS` a pre-existing database is missing.
+
+        Args:
+            conn: Open connection, inside the caller's transaction.
+        """
+        for table, column, decl in _ADDED_COLUMNS:
+            rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+            if column not in {row["name"] for row in rows}:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 
     # --- writes -------------------------------------------------------------
 
@@ -141,9 +168,12 @@ class Storage:
     def save_outcome(self, outcome: RunOutcome) -> None:
         """Persist a run outcome: update the job row and insert its results.
 
-        The job's terminal status, return code, duration, and error are written
-        back onto the ``jobs`` row, and every parsed :class:`PolyResult` is
-        appended to the ``results`` table in a single transaction.
+        The job's terminal status, return code, wall-clock duration, both CPU
+        figures, and error are written back onto the ``jobs`` row, and every
+        parsed :class:`PolyResult` is appended to the ``results`` table in a
+        single transaction. ``cpu_s`` is the column budgets are enforced
+        against; ``cado_cpu_s`` is kept beside it as an independent cross-check
+        rather than being collapsed into one "best available" number.
 
         Args:
             outcome: The terminal outcome produced by the runner.
@@ -152,13 +182,16 @@ class Storage:
             conn.execute(
                 """
                 UPDATE jobs
-                   SET status=?, returncode=?, duration_s=?, error=?
+                   SET status=?, returncode=?, duration_s=?, cpu_s=?,
+                       cado_cpu_s=?, error=?
                  WHERE job_id=?
                 """,
                 (
                     outcome.status.value,
                     outcome.returncode,
                     outcome.duration_s,
+                    outcome.cpu_s,
+                    outcome.cado_cpu_s,
                     outcome.error,
                     outcome.job_id,
                 ),

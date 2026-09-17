@@ -279,6 +279,52 @@ async def _run_pipeline(
     return job_outcomes, ropt_outcomes
 
 
+def _format_cost(outcome: RunOutcome) -> str:
+    """Render an outcome's cost as ``"12.3s / 95.1 core-s"``.
+
+    Wall clock comes first because it is what the operator is waiting on, but
+    core-seconds are the figure every budget in ``doc/workplan.md`` is stated in,
+    and on a ``-t 16`` run the two differ by an order of magnitude. Falls back to
+    CADO's self-reported CPU when no GNU ``time`` wrapper was available, and to
+    wall clock alone when neither is. The two sources are deliberately *not*
+    distinguished here — this is a progress line; the database keeps them apart.
+
+    Args:
+        outcome: The outcome to summarize.
+
+    Returns:
+        A compact cost string, with ``"?"`` standing in for an unknown duration.
+    """
+    wall = f"{outcome.duration_s:.1f}s" if outcome.duration_s is not None else "?"
+    cpu = outcome.cpu_s if outcome.cpu_s is not None else outcome.cado_cpu_s
+    return f"{wall} / {cpu:.1f} core-s" if cpu is not None else wall
+
+
+def _total_cpu_s(outcomes: list[RunOutcome]) -> tuple[float, int]:
+    """Total the measured CPU seconds over a list of outcomes.
+
+    This is the per-run version of the budget accounting the whole plan rests on
+    (``doc/workplan.md`` P0-1), and the number that fills the P0-3 cost table.
+    Runs the wrapper could not account for are *counted*, not silently treated as
+    zero, so a partially measured total can never be mistaken for a cheap one.
+
+    Args:
+        outcomes: Outcomes from one stage.
+
+    Returns:
+        Tuple ``(core_seconds, unaccounted_runs)``.
+    """
+    total = 0.0
+    missing = 0
+    for outcome in outcomes:
+        cpu = outcome.cpu_s if outcome.cpu_s is not None else outcome.cado_cpu_s
+        if cpu is None:
+            missing += 1
+        else:
+            total += cpu
+    return total, missing
+
+
 def _report_outcome(outcome: RunOutcome) -> None:
     """Print a one-line summary of a completed stage-1 job."""
     size_scored = [r.exp_e for r in outcome.results if r.exp_e is not None]
@@ -288,8 +334,7 @@ def _report_outcome(outcome: RunOutcome) -> None:
         detail = outcome.error
     else:
         detail = "no polynomial parsed"
-    dur = f"{outcome.duration_s:.1f}s" if outcome.duration_s is not None else "?"
-    print(f"[{outcome.status.value:>9}] {outcome.job_id[:8]} ({dur})  {detail}")
+    print(f"[{outcome.status.value:>9}] {outcome.job_id[:8]} ({_format_cost(outcome)})  {detail}")
 
 
 def _report_ropt(outcome: RunOutcome, n_inputs: int) -> None:
@@ -301,8 +346,7 @@ def _report_ropt(outcome: RunOutcome, n_inputs: int) -> None:
         detail = outcome.error
     else:
         detail = f"{n_inputs} in -> no polynomial parsed"
-    dur = f"{outcome.duration_s:.1f}s" if outcome.duration_s is not None else "?"
-    print(f"[{outcome.status.value:>9}] {outcome.job_id[:13]} ({dur})  {detail}")
+    print(f"[{outcome.status.value:>9}] {outcome.job_id[:13]} ({_format_cost(outcome)})  {detail}")
 
 
 def _required_binaries(stage2_mode: Stage2Mode) -> tuple[str, ...]:
@@ -403,6 +447,15 @@ def _cmd_run(args: argparse.Namespace) -> int:
     print(
         f"\nDone: {completed}/{len(job_outcomes)} jobs completed, "
         f"{len(scored)} root-optimized polynomials scored."
+    )
+    stage1_cpu, stage1_missing = _total_cpu_s(job_outcomes)
+    stage2_cpu, stage2_missing = _total_cpu_s(ropt_outcomes)
+    unaccounted = stage1_missing + stage2_missing
+    note = f"  [{unaccounted} run(s) unaccounted]" if unaccounted else ""
+    print(
+        f"Selection cost: stage 1 {stage1_cpu:.1f} core-s, "
+        f"stage 2 {stage2_cpu:.1f} core-s, "
+        f"total {stage1_cpu + stage2_cpu:.1f} core-s{note}"
     )
     best = max(scored, key=lambda r: r.murphy_e or 0.0, default=None)
     if best is not None:
@@ -527,9 +580,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--nrkeep-ratio",
         type=float,
         default=None,
+        # NB: argparse %-expands help strings, so a literal percent must be "%%".
         help=(
             "keep this ratio (0-1) of stage-1 candidates by exp_E for root "
-            "optimization. e.g. 0.2 keeps top 20% by exp_E. Mutually exclusive "
+            "optimization. e.g. 0.2 keeps top 20%% by exp_E. Mutually exclusive "
             "with --nrkeep when both are specified; if both given, --nrkeep-ratio "
             "takes precedence."
         ),
@@ -556,6 +610,7 @@ def _build_parser() -> argparse.ArgumentParser:
     best = sub.add_parser("best", help="list best polynomials found so far")
     best.add_argument("--limit", type=int, default=10, help="rows to show")
     best.set_defaults(func=_cmd_best)
+
 
     return parser
 

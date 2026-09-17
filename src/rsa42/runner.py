@@ -30,6 +30,8 @@ Resilience contract (PLAN.md Phase 2 invariants):
       crash/timeout/kill can never leak files.
     * A single failing job never propagates an exception that would crash the
       caller's main loop: failures are captured into :class:`RunOutcome`.
+    * Every stage is charged in CPU seconds, not wall time (doc/workplan.md
+      P0-1); see the CPU accounting section below.
 
 Stage-2 form (resolved in PLAN.md Phase 1 against build ``69ced0b19``): root
 optimization is a standalone ``polyselect_ropt`` binary invoked as
@@ -44,17 +46,122 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
+import os
+import re
 import shutil
+import signal
+import subprocess
+import sys
 import time
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 from .config import Settings, get_settings
 from .models import JobStatus, PolyResult, PolySelectJob, RunOutcome
-from .parser import format_polys, parse_output
+from .parser import format_polys, parse_cado_cpu_s, parse_output
 
 _log = logging.getLogger(__name__)
+
+
+# --- CPU accounting ---------------------------------------------------------
+#
+# Every budget in doc/workplan.md is denominated in CPU seconds (P0-1), and wall
+# time undercounts a multi-threaded ``polyselect -t N`` by roughly N. The obvious
+# tool, ``resource.getrusage(RUSAGE_CHILDREN)``, is process-wide and cumulative:
+# the driver pumps ``--concurrency`` subprocesses at once (see :mod:`rsa42.cli`),
+# so it cannot attribute CPU to a single job. The GNU ``time`` wrapper reports
+# the kernel's rusage for one child alone, which is exactly the granularity we
+# need. When it is unavailable the harness still runs, with ``cpu_s`` left
+# ``None`` and CADO's own ``# Stat: total phase took`` line as a weaker fallback.
+
+# Name of the per-run file GNU ``time`` writes its rusage line into. It lives in
+# the job's scratch dir and dies with it.
+_RUSAGE_FILE = ".rusage"
+
+# The "%U %S" line: user and system seconds. The same file can also carry
+# "Command exited with non-zero status N" or "Command terminated by signal N",
+# which is why callers scan for the last line of this shape rather than reading
+# the first one.
+_RE_RUSAGE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s*$")
+
+
+def parse_rusage(text: str) -> float | None:
+    """Sum user + system seconds from a GNU ``time -f '%U %S'`` output file.
+
+    Args:
+        text: Full contents of the file named by ``time -o``.
+
+    Returns:
+        User plus system CPU seconds, or ``None`` when no timing line is
+        present (the wrapper was killed before it could report).
+    """
+    for line in reversed(text.splitlines()):
+        match = _RE_RUSAGE.match(line)
+        if match:
+            return float(match.group(1)) + float(match.group(2))
+    return None
+
+
+@functools.cache
+def _gnu_time() -> str | None:
+    """Locate a GNU ``time`` supporting ``-f`` / ``-o``, or ``None``.
+
+    Probed once per process by running it on a no-op child: BSD/macOS ``time``
+    has neither flag and a shell builtin is not an executable at all, so an
+    actual successful invocation is the only safe signal before we prefix the
+    wrapper onto a real ``polyselect`` run.
+
+    Returns:
+        Absolute path to a usable ``time``, or ``None`` to run unwrapped.
+    """
+    seen: set[str] = set()
+    for candidate in ("/usr/bin/time", shutil.which("time")):
+        if not candidate or candidate in seen:
+            continue
+        seen.add(candidate)
+        try:
+            probe = subprocess.run(
+                [candidate, "-f", "%U %S", "-o", os.devnull, "--", sys.executable, "-c", ""],
+                capture_output=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if probe.returncode == 0:
+            return candidate
+    _log.warning("no GNU `time` found; cpu_s will be unavailable (wall-clock only)")
+    return None
+
+
+def _read_rusage(path: Path) -> float | None:
+    """Read and parse the wrapper's rusage file, tolerating its absence."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return parse_rusage(text)
+
+
+def _kill_tree(proc: asyncio.subprocess.Process) -> None:
+    """SIGKILL the child's whole process group, falling back to the child alone.
+
+    With the ``time`` wrapper in front, killing ``proc`` alone would reap only
+    the wrapper and orphan a still-running ``polyselect`` — which would keep
+    burning the cores this timeout exists to reclaim. The child is spawned into
+    its own session (see :meth:`PolyselectRunner._run_subprocess`) precisely so
+    the whole group can be signalled here.
+    """
+    if sys.platform != "win32":
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            return
+        except (ProcessLookupError, PermissionError, OSError):
+            pass  # already gone, or no group; fall through to the direct kill
+    with contextlib.suppress(ProcessLookupError):
+        proc.kill()
 
 
 class Stage2Mode(StrEnum):
@@ -231,8 +338,14 @@ class PolyselectRunner:
         argv: list[str],
         scratch: Path,
         timeout_s: float,
-    ) -> tuple[int | None, str, str, bool]:
+    ) -> tuple[int | None, str, str, bool, float | None]:
         """Spawn a subprocess, capture output, enforce timeout, kill on expiry.
+
+        The command is prefixed with the GNU ``time`` wrapper when one is
+        available so the kernel's rusage for this child alone is recorded; see
+        the CPU accounting notes at the top of this module. The wrapper writes to
+        a file inside ``scratch``, never to stdout/stderr, so the captured output
+        handed to the parser is byte-identical to an unwrapped run.
 
         Args:
             argv: Command line to execute.
@@ -241,30 +354,46 @@ class PolyselectRunner:
             timeout_s: Wall-clock timeout in seconds.
 
         Returns:
-            Tuple ``(returncode, stdout, stderr, timed_out)``. ``returncode`` is
-            ``None`` when the process was killed due to timeout.
+            Tuple ``(returncode, stdout, stderr, timed_out, cpu_s)``.
+            ``returncode`` is ``None`` when the process was killed due to
+            timeout. ``cpu_s`` is user + system CPU seconds, or ``None`` when no
+            wrapper was available or the run was killed before it reported.
         """
         env = {"TMPDIR": str(scratch), "TMP": str(scratch), "TEMP": str(scratch)}
+        rusage_file = scratch / _RUSAGE_FILE
+        wrapper = _gnu_time()
+        if wrapper is not None:
+            argv = [wrapper, "-f", "%U %S", "-o", str(rusage_file), "--", *argv]
+        # Own session (POSIX only) so a timeout can signal the entire group
+        # rather than just the wrapper. See _kill_tree. Passed as **kwargs
+        # because Popen rejects the argument outright on Windows.
+        session: dict[str, Any] = {}
+        if sys.platform != "win32":
+            session["start_new_session"] = True
         proc = await asyncio.create_subprocess_exec(
             *argv,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(scratch),
             env={**_os_environ(), **env},
+            **session,
         )
         try:
             stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
         except TimeoutError:
-            proc.kill()
+            _kill_tree(proc)
             # Reap the killed process so we don't leak a zombie / pending task.
             with contextlib.suppress(Exception):
                 await proc.communicate()
-            return None, "", "", True
+            # The wrapper writes its file only after a clean wait() on the child,
+            # so a killed run is unaccounted by construction.
+            return None, "", "", True, None
         return (
             proc.returncode,
             stdout_b.decode("utf-8", errors="replace"),
             stderr_b.decode("utf-8", errors="replace"),
             False,
+            _read_rusage(rusage_file) if wrapper is not None else None,
         )
 
     # --- public API ---------------------------------------------------------
@@ -290,13 +419,16 @@ class PolyselectRunner:
         try:
             scratch.mkdir(parents=True, exist_ok=True)
             argv = self._stage1_argv(job, scratch)
-            rc, out, err, timed_out = await self._run_subprocess(argv, scratch, timeout_s)
+            rc, out, err, timed_out, cpu_s = await self._run_subprocess(argv, scratch, timeout_s)
             duration = time.monotonic() - start
+            cado_cpu_s = parse_cado_cpu_s(out)
             if timed_out:
                 return RunOutcome(
                     job_id=job.job_id,
                     status=JobStatus.TIMEOUT,
                     duration_s=duration,
+                    cpu_s=cpu_s,
+                    cado_cpu_s=cado_cpu_s,
                     stdout=out,
                     stderr=err,
                     error=f"stage-1 timed out after {timeout_s}s",
@@ -307,6 +439,8 @@ class PolyselectRunner:
                     status=JobStatus.FAILED,
                     returncode=rc,
                     duration_s=duration,
+                    cpu_s=cpu_s,
+                    cado_cpu_s=cado_cpu_s,
                     stdout=out,
                     stderr=err,
                     error=f"stage-1 exited with code {rc}",
@@ -317,6 +451,8 @@ class PolyselectRunner:
                 status=JobStatus.COMPLETED,
                 returncode=rc,
                 duration_s=duration,
+                cpu_s=cpu_s,
+                cado_cpu_s=cado_cpu_s,
                 results=results,
                 stdout=out,
                 stderr=err,
@@ -366,19 +502,24 @@ class PolyselectRunner:
         scratch = self.settings.work_dir / batch_id
         start = time.monotonic()
         if not candidates:
-            return RunOutcome(job_id=batch_id, status=JobStatus.COMPLETED, duration_s=0.0)
+            return RunOutcome(
+                job_id=batch_id, status=JobStatus.COMPLETED, duration_s=0.0, cpu_s=0.0
+            )
         try:
             scratch.mkdir(parents=True, exist_ok=True)
             poly_file = scratch / "candidates.poly"
             poly_file.write_text(format_polys(candidates), encoding="utf-8")
             argv = self._stage2_argv(poly_file, threads=threads, ropteffort=ropteffort)
-            rc, out, err, timed_out = await self._run_subprocess(argv, scratch, timeout)
+            rc, out, err, timed_out, cpu_s = await self._run_subprocess(argv, scratch, timeout)
             duration = time.monotonic() - start
+            cado_cpu_s = parse_cado_cpu_s(out)
             if timed_out:
                 return RunOutcome(
                     job_id=batch_id,
                     status=JobStatus.TIMEOUT,
                     duration_s=duration,
+                    cpu_s=cpu_s,
+                    cado_cpu_s=cado_cpu_s,
                     stdout=out,
                     stderr=err,
                     error=f"stage-2 timed out after {timeout:.0f}s",
@@ -389,6 +530,8 @@ class PolyselectRunner:
                     status=JobStatus.FAILED,
                     returncode=rc,
                     duration_s=duration,
+                    cpu_s=cpu_s,
+                    cado_cpu_s=cado_cpu_s,
                     stdout=out,
                     stderr=err,
                     error=f"stage-2 exited with code {rc}",
@@ -399,6 +542,8 @@ class PolyselectRunner:
                 status=JobStatus.COMPLETED,
                 returncode=rc,
                 duration_s=duration,
+                cpu_s=cpu_s,
+                cado_cpu_s=cado_cpu_s,
                 results=_attribute_to_origin(parsed, candidates),
                 stdout=out,
                 stderr=err,
@@ -417,9 +562,6 @@ class PolyselectRunner:
 def _os_environ() -> dict[str, str]:
     """Return a copy of the current process environment.
 
-    Wrapped in a helper so the import stays local and the runner's env handling
-    is easy to stub in tests.
+    Wrapped in a helper so the runner's env handling is easy to stub in tests.
     """
-    import os
-
     return dict(os.environ)

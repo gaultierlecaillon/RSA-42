@@ -84,6 +84,29 @@ _RE_MURPHY = re.compile(r"MurphyE\s*(?:\([^)]*\))?\s*[=:]?\s*" + _FLOAT)
 # "### root-optimized polynomial 3 ###" (also matches "### input polynomial 3 ###",
 # but those precede commented blocks and are superseded before any result).
 _RE_HEADER_INDEX = re.compile(r"^\s*###.*?\bpolynomial\s+(\d+)\s*###", re.IGNORECASE)
+# CADO-NFS's own CPU accounting, printed by both ``polyselect`` and
+# ``polyselect_ropt`` on a clean exit: "# Stat: total phase took 2.48s". It is
+# process CPU time (``seconds()`` in utils/timing.cpp reads
+# CLOCK_PROCESS_CPUTIME_ID, i.e. all threads). The sibling line
+# "# Stat: total phase took (WCT) 0.01s" is wall-clock and must NOT match, which
+# the ``took\s+<number>`` shape guarantees.
+_RE_CADO_CPU = re.compile(
+    r"^\s*#\s*Stat:\s*total phase took\s+" + _FLOAT + r"s\s*$", re.MULTILINE
+)
+
+
+def parse_cado_cpu_s(text: str) -> float | None:
+    """Extract CADO-NFS's self-reported CPU seconds from raw stage output.
+
+    Args:
+        text: Captured stdout of a ``polyselect`` / ``polyselect_ropt`` run.
+
+    Returns:
+        The value of the ``# Stat: total phase took Xs`` line, or ``None`` when
+        the line is absent (killed / crashed run, or a format change).
+    """
+    match = _RE_CADO_CPU.search(text)
+    return _to_float(match.group(1)) if match else None
 
 
 def _to_float(value: str | None) -> float | None:

@@ -170,3 +170,50 @@ class RunOutcome(BaseModel):
         if not scored:
             return None
         return max(scored, key=lambda r: r.murphy_e if r.murphy_e is not None else 0.0)
+
+
+class SuiteNumber(BaseModel):
+    """One benchmark composite, with everything needed to reproduce it.
+
+    Numbers are identified by id throughout the plan ("c110-2 regressed"), so
+    the id is stable and carries the size. ``n``, ``p`` and ``q`` are decimal
+    strings for the same reason as :attr:`PolySelectJob.n`: they exceed native
+    integer ranges and must survive a JSON round trip losslessly.
+
+    Attributes:
+        id: Stable identifier, ``c<digits>-<index>`` (e.g. ``c110-2``).
+        digits: Decimal length of ``n``, exact by construction.
+        seed: Seed string that regenerates this exact number.
+        n: The composite to factor.
+        p: Smaller prime factor.
+        q: Larger prime factor.
+    """
+
+    id: str
+    digits: int
+    seed: str
+    n: str
+    p: str
+    q: str
+
+
+class Suite(BaseModel):
+    """A named, reproducible set of benchmark numbers.
+
+    Deliberately carries no timestamp or host information: regenerating a suite
+    from its ``master_seed`` must reproduce the committed file byte for byte,
+    which is what makes the seeds a real reproducibility claim rather than a
+    decorative one.
+
+    Attributes:
+        name: Suite name (``calibration``, ``train``, ``holdout``, ...).
+        generator: Tag of the algorithm that derived the numbers, so a change
+            to the derivation is visible rather than silent.
+        master_seed: Root seed from which every member's seed is derived.
+        numbers: The members, ordered by size then index.
+    """
+
+    name: str
+    generator: str
+    master_seed: str
+    numbers: list[SuiteNumber] = Field(default_factory=list)

@@ -142,3 +142,65 @@ Top 5 polynomials by Murphy's E:
   2. MurphyE=7.171e-06  alpha=-3.900  stage=root  job=e5f6a7b8
   ...
 ```
+
+## `rsa42 suite`
+
+Generate or verify a benchmark number suite. The suites are the fixed set of
+composites every measurement in [workplan.md](workplan.md) is reported against,
+so they are generated from committed seeds rather than picked ad hoc.
+
+```
+rsa42 suite [--out PATH] [--name NAME] [--digits D [D ...]] [--count N] [--seed SEED] [--force]
+rsa42 suite --verify [--out PATH]
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--out` | `suites/calibration.json` | Suite file to write or verify. |
+| `--verify` | off | Re-derive every number from its seed and check it, instead of generating. |
+| `--name` | `calibration` | Suite name; also part of every member's seed. |
+| `--digits` | `90 100 110 120 130 140` | Decimal sizes to generate. |
+| `--count` | `3` | Numbers per size. |
+| `--seed` | `rsa42/v1` | Master seed. Changing it changes every number in the suite. |
+| `--force` | off | Allow replacing an existing suite that holds different numbers. |
+
+### What the numbers are
+
+Each member is a balanced semiprime with **exactly** the stated digit count.
+Both factors are drawn from `[isqrt(10^(d-1)) + 1, isqrt(10^d))`, which forces
+their product into `[10^(d-1), 10^d)` by construction — a c110 number is never
+accidentally 109 digits. Factors land within a small ratio of each other, and a
+pair closer than `4 * n^(1/4)` is rejected, since Fermat's method would factor
+such an `n` outright and the benchmark would measure nothing.
+
+The factors are committed next to `n`. They are not secret — the seed already
+determines them — and publishing them lets anyone confirm a member is a genuine
+semiprime without rerunning a primality test.
+
+### Reproducibility
+
+Randomness is a SHA-256 counter stream keyed by a readable per-number seed
+(`rsa42/v1/calibration/c110/2`), not a language PRNG, so an independent
+reimplementation in any language derives the same numbers. Nothing
+non-deterministic (timestamp, hostname, unordered map) enters the file, and
+`suites/*.json` is pinned to LF in `.gitattributes`, so regenerating a suite
+reproduces its file byte for byte. That is asserted by a test, not just claimed.
+
+Generating over an existing file is refused when the numbers differ — results
+already reported against an id such as `c110-2` would stop being reproducible —
+unless `--force` is given.
+
+### Example
+
+```
+$ rsa42 suite
+Wrote 18 numbers to suites/calibration.json (generator sha256-ctr/v1)
+  c90: c90-0, c90-1, c90-2
+  c100: c100-0, c100-1, c100-2
+  ...
+Reproduce with: rsa42 suite --verify --out suites/calibration.json
+
+$ rsa42 suite --verify
+OK: 18 numbers in 'calibration' reproduce from their seeds, and every factor
+pair is prime (sha256-ctr/v1).
+```

@@ -1,0 +1,9 @@
+# Benchmark suites are a dataset, not just source: `rsa42 suite --verify`
+# regenerates each file from its committed seeds and compares it byte for byte
+# (see src/rsa42/suites.py). Under core.autocrlf that check would compare an
+# LF file against a CRLF checkout and fail on Windows alone, so pin them.
+suites/*.json text eol=lf
+
+# Real CADO-NFS output, captured verbatim. The parser tests lock in its exact
+# shape, so these must not be rewritten by any newline translation.
+tests/fixtures/* -text

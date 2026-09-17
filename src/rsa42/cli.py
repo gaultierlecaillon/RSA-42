@@ -17,11 +17,13 @@ root-optimized. This is the same shape as CADO-NFS's own ``cado-nfs.py`` driver
 (``polyselect1`` -> ``nrkeep`` -> ``polyselect2``) and avoids spending root-sieve
 effort on candidates that would never make the shortlist.
 
-Two subcommands are provided:
+Three subcommands are provided:
 
-    * ``run``  -- drive a strategy through the runner for a bounded job budget,
+    * ``run``   -- drive a strategy through the runner for a bounded job budget,
       persisting every outcome and reporting the best Murphy's E found.
-    * ``best`` -- query the database for the globally best polynomials so far.
+    * ``best``  -- query the database for the globally best polynomials so far.
+    * ``suite`` -- generate or verify the benchmark numbers every measurement is
+      reported against (see :mod:`rsa42.suites`).
 
 Concurrency is bounded by ``--concurrency``: stage-1 jobs are pumped from the
 (possibly unbounded) strategy into an :mod:`asyncio` worker pool so at most N run
@@ -34,6 +36,7 @@ import argparse
 import asyncio
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 
 from .config import ConfigError, Settings, get_settings
 from .models import JobStatus, PolyResult, PolySelectJob, RunOutcome
@@ -41,6 +44,7 @@ from .parser import shortlist_by_exp_e
 from .runner import PolyselectRunner, Stage2Mode
 from .storage import Storage
 from .strategies import STRATEGIES, Strategy
+from .suites import generate_suite, load_suite, save_suite, verify_suite
 
 
 def _build_strategy(args: argparse.Namespace) -> Strategy:
@@ -487,6 +491,66 @@ def _cmd_best(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_suite(args: argparse.Namespace) -> int:
+    """Handle the ``suite`` subcommand: generate or verify a benchmark suite.
+
+    Args:
+        args: Parsed CLI arguments.
+
+    Returns:
+        Process exit code; 1 if verification found a problem.
+    """
+    out = Path(args.out)
+
+    if args.verify:
+        if not out.exists():
+            print(f"error: {out} does not exist")
+            return 1
+        suite = load_suite(out)
+        problems = verify_suite(suite)
+        for problem in problems:
+            print(f"FAIL {problem}")
+        if problems:
+            print(f"{len(problems)} problem(s) in {out}")
+            return 1
+        print(
+            f"OK: {len(suite.numbers)} numbers in '{suite.name}' reproduce from their "
+            f"seeds, and every factor pair is prime ({suite.generator})."
+        )
+        return 0
+
+    suite = generate_suite(args.name, args.digits, args.count, args.seed)
+
+    # Overwriting a committed suite with different numbers would invalidate
+    # every measurement that cites a number id, and would do it silently. Only
+    # a byte-identical regeneration is allowed to proceed unasked.
+    if out.exists():
+        existing = load_suite(out)
+        if existing.model_dump() != suite.model_dump():
+            print(f"error: {out} already exists and holds different numbers.")
+            print(
+                f"  Existing: '{existing.name}' via seed '{existing.master_seed}' "
+                f"({len(existing.numbers)} numbers, {existing.generator})"
+            )
+            print(
+                "  Refusing to overwrite: results already reported against those ids "
+                "would no longer be reproducible."
+            )
+            if not args.force:
+                print("  Pass --force if you really mean to replace the suite.")
+                return 1
+
+    save_suite(suite, out)
+    by_size: dict[int, list[str]] = {}
+    for entry in suite.numbers:
+        by_size.setdefault(entry.digits, []).append(entry.id)
+    print(f"Wrote {len(suite.numbers)} numbers to {out} (generator {suite.generator})")
+    for digits, ids in sorted(by_size.items()):
+        print(f"  c{digits}: {', '.join(ids)}")
+    print(f"Reproduce with: rsa42 suite --verify --out {out}")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Construct the top-level argument parser with subcommands."""
     parser = argparse.ArgumentParser(
@@ -611,6 +675,38 @@ def _build_parser() -> argparse.ArgumentParser:
     best.add_argument("--limit", type=int, default=10, help="rows to show")
     best.set_defaults(func=_cmd_best)
 
+    # --- suite ---
+    suite = sub.add_parser("suite", help="generate or verify a benchmark number suite")
+    suite.add_argument(
+        "--out",
+        default="suites/calibration.json",
+        help="suite file to write or verify (default: suites/calibration.json)",
+    )
+    suite.add_argument(
+        "--verify",
+        action="store_true",
+        help="re-derive every number from its seed and check it, instead of generating",
+    )
+    suite.add_argument("--name", default="calibration", help="suite name (default: calibration)")
+    suite.add_argument(
+        "--digits",
+        type=int,
+        nargs="+",
+        default=[90, 100, 110, 120, 130, 140],
+        help="decimal sizes to generate (default: 90 100 110 120 130 140)",
+    )
+    suite.add_argument("--count", type=int, default=3, help="numbers per size (default: 3)")
+    suite.add_argument(
+        "--seed",
+        default="rsa42/v1",
+        help="master seed; changing it changes every number (default: rsa42/v1)",
+    )
+    suite.add_argument(
+        "--force",
+        action="store_true",
+        help="allow replacing an existing suite that holds different numbers",
+    )
+    suite.set_defaults(func=_cmd_suite)
 
     return parser
 

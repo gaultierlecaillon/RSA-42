@@ -30,6 +30,9 @@ rsa42 run \
 
 # 5. Query results
 rsa42 best --limit 5
+
+# 6. Check the benchmark numbers reproduce from their committed seeds
+rsa42 suite --verify
 ```
 
 ## Background
@@ -99,12 +102,16 @@ tunable stage, not a threat to any real key.
 ```
 src/rsa42/
 ├── config.py           # env-driven settings (pydantic-settings)
-├── models.py           # PolySelectJob, PolyResult, RunOutcome
+├── models.py           # PolySelectJob, PolyResult, RunOutcome, Suite
 ├── runner.py           # async subprocess orchestration + CPU accounting
 ├── parser.py           # pure stdout → PolyResult extraction
 ├── storage.py          # SQLite persistence
+├── suites.py           # reproducible benchmark numbers from committed seeds
 ├── strategies/         # pluggable exploration (grid, random)
 └── cli.py              # entry point — wires everything together
+
+suites/
+└── calibration.json    # 3 seeded semiprimes each at c90 ... c140
 ```
 
 ## Documentation
@@ -117,7 +124,7 @@ mental model of the system, and "where to start" reading paths by goal.
 | [Index](doc/README.md) | Overview, mental model, and where to start by goal |
 | [Setup](doc/setup.md) | System packages, CADO-NFS build, Python env, configuration |
 | [Architecture](doc/architecture.md) | Layers, data flow, design invariants, strategies, parser |
-| [CLI Reference](doc/cli-reference.md) | All `run` / `best` flags, CPU accounting, with examples |
+| [CLI Reference](doc/cli-reference.md) | All `run` / `best` / `suite` flags, CPU accounting, with examples |
 | [Configuration](doc/configuration.md) | Environment variables, scratch management |
 | [Development](doc/development.md) | Testing, linting, adding strategies/parser fields |
 | [Design](doc/design.md) | Rationale for key decisions |
